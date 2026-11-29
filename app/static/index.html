@@ -221,7 +221,10 @@
 
             <div class="live-done-bar" id="live-done-bar" hidden>
               <span class="delivered-stamp" id="live-done-msg">Delivered to Kindle</span>
-              <button type="button" class="text-btn" id="dismiss-stage-btn">Dismiss</button>
+              <div style="display:flex;align-items:center;gap:14px;">
+                <a class="text-btn" id="live-download-epub" download hidden>Download .epub ↓</a>
+                <button type="button" class="text-btn" id="dismiss-stage-btn">Dismiss</button>
+              </div>
             </div>
           </div>
         </div>
@@ -302,8 +305,9 @@
           <blockquote class="modal-sketch-note" id="modal-sketch-note" hidden></blockquote>
 
           <div class="modal-actions">
+            <a class="ink-btn" id="modal-download-epub" download hidden>Download .epub ↓</a>
             <a class="ink-btn secondary-btn" id="modal-open-link" target="_blank" rel="noopener noreferrer" hidden>Open Original ↗</a>
-            <button type="button" class="ink-btn" id="modal-resend-btn" hidden>Re-send to Kindle</button>
+            <button type="button" class="ink-btn secondary-btn" id="modal-resend-btn" hidden>Re-send to Kindle</button>
           </div>
 
           <div class="modal-danger-row">

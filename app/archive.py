@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 THUMB_WIDTH = 600
 THUMB_HEIGHT = 800
+# Stay safely below Firestore's 1 MiB per-document limit when storing raw .epub bytes
+MAX_STORED_EPUB_BYTES = 920_000
 
 
 @dataclass
@@ -43,9 +45,11 @@ class ArchiveItem:
     kindle_email: str
     sent_at: str
     cover_thumb_b64: str | None = None
+    has_epub: bool = False
+    epub_filename: str | None = None
 
     def to_public_dict(self) -> dict[str, Any]:
-        """Serialize metadata for the web UI without inlining raw base64 cover bytes."""
+        """Serialize metadata for the web UI without inlining raw cover or EPUB bytes."""
         has_cover = bool(self.cover_thumb_b64)
         return {
             "id": self.id,
@@ -64,6 +68,9 @@ class ArchiveItem:
             "sent_at": self.sent_at,
             "has_cover": has_cover,
             "cover_url": f"/api/archive/{self.id}/cover" if has_cover else None,
+            "has_epub": self.has_epub,
+            "epub_filename": self.epub_filename,
+            "epub_url": f"/api/archive/{self.id}/epub" if self.has_epub else None,
         }
 
 
@@ -98,6 +105,8 @@ def create_archive_item(
     cover_sketch_idea: str,
     kindle_email: str,
     cover_bytes: bytes | None = None,
+    has_epub: bool = False,
+    epub_filename: str | None = None,
 ) -> ArchiveItem:
     """Build a new ArchiveItem with generated UUID, UTC timestamp, and thumbnail."""
     return ArchiveItem(
@@ -116,6 +125,8 @@ def create_archive_item(
         kindle_email=kindle_email,
         sent_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         cover_thumb_b64=make_cover_thumbnail_b64(cover_bytes),
+        has_epub=has_epub,
+        epub_filename=epub_filename,
     )
 
 
@@ -123,8 +134,8 @@ class ArchiveStore(ABC):
     """Abstract archive persistence layer."""
 
     @abstractmethod
-    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
-        """Persist an ArchiveItem."""
+    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
+        """Persist an ArchiveItem and optional raw .epub payload."""
 
     @abstractmethod
     async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
@@ -135,24 +146,31 @@ class ArchiveStore(ABC):
         """Return decoded JPEG cover thumbnail bytes for an archived item."""
 
     @abstractmethod
+    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
+        """Return (epub_bytes, filename) for an archived item, or None if unavailable."""
+
+    @abstractmethod
     async def get_item(self, item_id: str) -> ArchiveItem | None:
         """Return full ArchiveItem by ID, or None if not found."""
 
     @abstractmethod
     async def delete_item(self, item_id: str) -> bool:
-        """Remove an item from the archive. Returns True if deleted."""
+        """Remove an item (and its stored EPUB, if any) from the archive. Returns True if deleted."""
 
 
 class NullArchiveStore(ArchiveStore):
     """No-op archive store when ARCHIVE_BACKEND=none."""
 
-    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
+    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
         return item
 
     async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
         return []
 
     async def get_cover_bytes(self, item_id: str) -> bytes | None:
+        return None
+
+    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
         return None
 
     async def get_item(self, item_id: str) -> ArchiveItem | None:
@@ -168,9 +186,15 @@ class MemoryArchiveStore(ArchiveStore):
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._items: dict[str, ArchiveItem] = {}
+        self._epubs: dict[str, tuple[bytes, str]] = {}
 
-    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
+    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
         with self._lock:
+            if epub_bytes and len(epub_bytes) <= MAX_STORED_EPUB_BYTES:
+                fname = item.epub_filename or f"{item.title}.epub"
+                item.has_epub = True
+                item.epub_filename = fname
+                self._epubs[item.id] = (epub_bytes, fname)
             self._items[item.id] = item
         return item
 
@@ -190,17 +214,23 @@ class MemoryArchiveStore(ArchiveStore):
             return None
         return base64.b64decode(item.cover_thumb_b64)
 
+    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
+        with self._lock:
+            return self._epubs.get(item_id)
+
     async def get_item(self, item_id: str) -> ArchiveItem | None:
         with self._lock:
             return self._items.get(item_id)
 
     async def delete_item(self, item_id: str) -> bool:
         with self._lock:
+            self._epubs.pop(item_id, None)
             return self._items.pop(item_id, None) is not None
 
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
+            self._epubs.clear()
 
 
 class FirestoreArchiveStore(ArchiveStore):
@@ -214,9 +244,13 @@ class FirestoreArchiveStore(ArchiveStore):
             kwargs["project"] = project_id.strip()
         self._client = firestore.Client(**kwargs)
         self._collection_name = collection_name
+        self._epub_collection_name = f"{collection_name}_epubs"
 
     def _col(self) -> Any:
         return self._client.collection(self._collection_name)
+
+    def _epub_col(self) -> Any:
+        return self._client.collection(self._epub_collection_name)
 
     def _doc_to_item(self, doc_id: str, data: dict[str, Any]) -> ArchiveItem:
         return ArchiveItem(
@@ -235,9 +269,36 @@ class FirestoreArchiveStore(ArchiveStore):
             kindle_email=str(data.get("kindle_email") or ""),
             sent_at=str(data.get("sent_at") or ""),
             cover_thumb_b64=data.get("cover_thumb_b64"),
+            has_epub=bool(data.get("has_epub", False)),
+            epub_filename=data.get("epub_filename"),
         )
 
-    def _save_sync(self, item: ArchiveItem) -> ArchiveItem:
+    def _save_sync(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
+        if epub_bytes and len(epub_bytes) <= MAX_STORED_EPUB_BYTES:
+            fname = item.epub_filename or f"{item.title}.epub"
+            try:
+                self._epub_col().document(item.id).set(
+                    {
+                        "id": item.id,
+                        "filename": fname,
+                        "epub_bytes": epub_bytes,
+                        "sent_at": item.sent_at,
+                    }
+                )
+                item.has_epub = True
+                item.epub_filename = fname
+            except Exception as exc:
+                logger.warning("Failed to persist EPUB bytes for %s: %s", item.id, exc)
+                item.has_epub = False
+        elif epub_bytes:
+            logger.info(
+                "EPUB for %s is %d bytes (> %d limit); storing metadata without raw EPUB.",
+                item.id,
+                len(epub_bytes),
+                MAX_STORED_EPUB_BYTES,
+            )
+            item.has_epub = False
+
         self._col().document(item.id).set(asdict(item))
         return item
 
@@ -262,16 +323,31 @@ class FirestoreArchiveStore(ArchiveStore):
             return None
         return self._doc_to_item(snap.id, snap.to_dict() or {})
 
+    def _get_epub_sync(self, item_id: str) -> tuple[bytes, str] | None:
+        snap = self._epub_col().document(item_id).get()
+        if not snap.exists:
+            return None
+        data = snap.to_dict() or {}
+        raw = data.get("epub_bytes")
+        if not isinstance(raw, (bytes, bytearray)) or not raw:
+            return None
+        filename = str(data.get("filename") or f"{item_id}.epub")
+        return bytes(raw), filename
+
     def _delete_sync(self, item_id: str) -> bool:
         ref = self._col().document(item_id)
         snap = ref.get()
         if not snap.exists:
             return False
         ref.delete()
+        try:
+            self._epub_col().document(item_id).delete()
+        except Exception as exc:
+            logger.warning("Failed to delete archived EPUB doc %s: %s", item_id, exc)
         return True
 
-    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
-        return await asyncio.to_thread(self._save_sync, item)
+    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
+        return await asyncio.to_thread(self._save_sync, item, epub_bytes)
 
     async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._list_sync, limit)
@@ -281,6 +357,9 @@ class FirestoreArchiveStore(ArchiveStore):
         if not item or not item.cover_thumb_b64:
             return None
         return base64.b64decode(item.cover_thumb_b64)
+
+    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
+        return await asyncio.to_thread(self._get_epub_sync, item_id)
 
     async def get_item(self, item_id: str) -> ArchiveItem | None:
         return await asyncio.to_thread(self._get_sync, item_id)

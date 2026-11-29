@@ -63,6 +63,7 @@
   const liveSketchIdea = $("live-sketch-idea");
   const liveDoneBar = $("live-done-bar");
   const liveDoneMsg = $("live-done-msg");
+  const liveDownloadEpub = $("live-download-epub");
   const dismissStageBtn = $("dismiss-stage-btn");
 
   const archiveCount = $("archive-count");
@@ -83,6 +84,7 @@
   const modalSource = $("modal-source");
   const modalEmail = $("modal-email");
   const modalSketchNote = $("modal-sketch-note");
+  const modalDownloadEpub = $("modal-download-epub");
   const modalOpenLink = $("modal-open-link");
   const modalResendBtn = $("modal-resend-btn");
   const modalDeleteBtn = $("modal-delete-btn");
@@ -355,6 +357,8 @@
   function resetLiveStage() {
     liveStage.hidden = false;
     liveDoneBar.hidden = true;
+    liveDownloadEpub.hidden = true;
+    liveDownloadEpub.removeAttribute("href");
     liveSketchIdea.hidden = true;
     liveSketchIdea.textContent = "";
     liveStageEyebrow.textContent = "IN THE PRESS";
@@ -472,6 +476,15 @@
       liveHeadline.textContent = data.item?.title || "Delivered to Kindle";
       setStepDetail("delivering", data.message || "Delivered to Kindle");
       liveDoneMsg.textContent = "✓ Delivered to Kindle";
+      if (data.item && data.item.has_epub && data.item.epub_url) {
+        liveDownloadEpub.href = data.item.epub_url;
+        if (data.item.epub_filename) {
+          liveDownloadEpub.setAttribute("download", data.item.epub_filename);
+        }
+        liveDownloadEpub.hidden = false;
+      } else {
+        liveDownloadEpub.hidden = true;
+      }
       liveDoneBar.hidden = false;
 
       if (data.item) {
@@ -739,6 +752,16 @@
       modalSketchNote.hidden = false;
     } else {
       modalSketchNote.hidden = true;
+    }
+
+    if (item.has_epub && item.epub_url) {
+      modalDownloadEpub.href = item.epub_url;
+      if (item.epub_filename) {
+        modalDownloadEpub.setAttribute("download", item.epub_filename);
+      }
+      modalDownloadEpub.hidden = false;
+    } else {
+      modalDownloadEpub.hidden = true;
     }
 
     if (item.source_url) {

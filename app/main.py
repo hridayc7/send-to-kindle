@@ -10,6 +10,7 @@ import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import (
     BackgroundTasks,
@@ -119,13 +120,18 @@ def _sse_event(event_name: str, payload: dict[str, Any]) -> str:
     return f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-async def _persist_archive_safe(settings: Settings, item: ArchiveItem) -> None:
-    """Save an ArchiveItem without ever failing Kindle delivery."""
+async def _persist_archive_safe(
+    settings: Settings,
+    item: ArchiveItem,
+    epub_bytes: bytes | None = None,
+) -> ArchiveItem:
+    """Save an ArchiveItem and optional EPUB bytes without ever failing Kindle delivery."""
     try:
         store = get_archive_store(settings)
-        await store.save_item(item)
+        return await store.save_item(item, epub_bytes=epub_bytes)
     except Exception as exc:
         logger.warning("Failed to persist item %s to archive: %s", item.id, exc)
+        return item
 
 
 async def run_pipeline(
@@ -164,6 +170,8 @@ async def run_pipeline(
     )
 
     epub_path: Path | None = None
+    epub_bytes: bytes | None = None
+    epub_filename: str | None = None
     target_email = (kindle_email or settings.kindle_email).strip()
     try:
         epub_path = await asyncio.to_thread(
@@ -172,6 +180,8 @@ async def run_pipeline(
             source_url=ingested.source_url,
             cover_bytes=cover_bytes,
         )
+        epub_bytes = await asyncio.to_thread(epub_path.read_bytes)
+        epub_filename = epub_path.name
         await asyncio.to_thread(
             send_epub_to_kindle,
             epub_path,
@@ -201,8 +211,9 @@ async def run_pipeline(
         cover_sketch_idea=doc.cover_sketch_idea,
         kindle_email=target_email,
         cover_bytes=cover_bytes,
+        epub_filename=epub_filename,
     )
-    await _persist_archive_safe(settings, archive_item)
+    archive_item = await _persist_archive_safe(settings, archive_item, epub_bytes=epub_bytes)
 
     return {
         "status": "sent",
@@ -212,6 +223,8 @@ async def run_pipeline(
         "category": doc.category,
         "read_minutes": read_minutes,
         "cover_embedded": cover_bytes is not None,
+        "has_epub": archive_item.has_epub,
+        "epub_url": f"/api/archive/{archive_item.id}/epub" if archive_item.has_epub else None,
         "source_type": ingested.source_type,
         "extraction_method": ingested.extraction_method,
         "kindle_email": target_email,
@@ -390,6 +403,36 @@ async def get_archive_cover(
     )
 
 
+@app.get(
+    "/api/archive/{item_id}/epub",
+    tags=["archive"],
+    dependencies=[Depends(verify_api_key)],
+)
+async def get_archive_epub(
+    item_id: str,
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Download the stored DRM-free .epub file for sharing to XTEINK, Apple Books, or Files."""
+    store = get_archive_store(settings)
+    result = await store.get_epub(item_id)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="EPUB file not available for this archive entry.",
+        )
+    epub_bytes, filename = result
+    ascii_fallback = filename.encode("ascii", "ignore").decode("ascii").replace('"', "").strip() or "book.epub"
+    utf8_encoded = quote(filename)
+    return Response(
+        content=epub_bytes,
+        media_type="application/epub+zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{utf8_encoded}',
+            "Cache-Control": "private, max-age=86400",
+        },
+    )
+
+
 @app.delete(
     "/api/archive/{item_id}",
     tags=["archive"],
@@ -544,6 +587,8 @@ async def send_to_kindle_stream(
                 source_url=ingested.source_url,
                 cover_bytes=cover_bytes,
             )
+            epub_bytes = await asyncio.to_thread(epub_path.read_bytes)
+            epub_filename = epub_path.name
             await asyncio.to_thread(
                 send_epub_to_kindle,
                 epub_path,
@@ -568,11 +613,12 @@ async def send_to_kindle_stream(
                 cover_sketch_idea=doc.cover_sketch_idea,
                 kindle_email=target_email,
                 cover_bytes=cover_bytes,
+                epub_filename=epub_filename,
             )
             # Reuse already-encoded thumbnail to avoid re-encoding twice
             if thumb_b64:
                 archive_item.cover_thumb_b64 = thumb_b64
-            await _persist_archive_safe(settings, archive_item)
+            archive_item = await _persist_archive_safe(settings, archive_item, epub_bytes=epub_bytes)
 
             yield _sse_event(
                 "done",

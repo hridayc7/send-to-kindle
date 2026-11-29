@@ -152,6 +152,8 @@ def test_send_stream_emits_stages_cover_and_persists_archive(base_settings: Sett
         assert items[0]["id"] == item_id
         assert items[0]["title"] == "How to Think Clearly"
         assert items[0]["has_cover"] is True
+        assert items[0]["has_epub"] is True
+        assert items[0]["epub_url"] == f"/api/archive/{item_id}/epub"
 
         r_cov = client.get(f"/api/archive/{item_id}/cover")
         assert r_cov.status_code == 200
@@ -160,11 +162,19 @@ def test_send_stream_emits_stages_cover_and_persists_archive(base_settings: Sett
             assert img.width == 600
             assert img.height == 800
 
-        # Delete from archive
+        # Verify EPUB download endpoint
+        r_epub = client.get(f"/api/archive/{item_id}/epub")
+        assert r_epub.status_code == 200
+        assert r_epub.headers["content-type"] == "application/epub+zip"
+        assert r_epub.content.startswith(b"PK\x03\x04")
+        assert "How to Think Clearly.epub" in r_epub.headers["content-disposition"]
+
+        # Delete from archive (also cleans up EPUB)
         r_del = client.delete(f"/api/archive/{item_id}")
         assert r_del.status_code == 200
         assert r_del.json()["deleted"] is True
         assert client.get("/api/archive").json()["items"] == []
+        assert client.get(f"/api/archive/{item_id}/epub").status_code == 404
         assert client.delete(f"/api/archive/{item_id}").status_code == 404
     finally:
         app.dependency_overrides.clear()
