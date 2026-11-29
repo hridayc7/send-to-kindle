@@ -110,7 +110,7 @@ def test_send_sync_mode_end_to_end_url(base_settings: Settings):
         sent_msg = mock_smtp_instance.send_message.call_args.args[0]
         attachments = list(sent_msg.iter_attachments())
         assert len(attachments) == 1
-        assert attachments[0].get_filename() == "Cloud_Run_Deep_Dive.epub"
+        assert attachments[0].get_filename() == "Cloud Run Deep Dive.epub"
         epub_bytes = attachments[0].get_payload(decode=True)
         assert epub_bytes.startswith(b"PK\x03\x04")
         with zipfile.ZipFile(io.BytesIO(epub_bytes)) as zf:

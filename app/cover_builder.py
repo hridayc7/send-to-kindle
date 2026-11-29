@@ -4,10 +4,11 @@ Layer 1 (AI, optional): Generates ONLY a wordless, hand-drawn black fine-liner i
 spot sketch via `google-genai`, post-processed in Pillow to high-contrast pure black
 ink on pure #FFFFFF white for E-Ink clarity.
 
-Layer 2 (Deterministic Pillow): Renders the 1600x2560 cover layout — uppercase
-eyebrow, auto-wrapped editorial serif title, italic serif author, centered spot
-illustration, thin horizontal footer rule, bottom-left source domain, and crisp
-monochrome bottom-right source mark + uppercase label.
+Layer 2 (Deterministic Pillow): Renders a native 3:4 (1500x2000) Kindle e-reader
+cover layout — uppercase eyebrow, auto-wrapped editorial serif title, italic serif
+author, centered spot illustration, thin horizontal footer rule, bottom-left source
+domain, and crisp monochrome bottom-right source mark + uppercase label — filling
+modern 3:4 Kindle screens edge-to-edge without black pillarbox bars.
 """
 
 from __future__ import annotations
@@ -28,11 +29,14 @@ from app.llm import KindleDocument
 
 logger = logging.getLogger(__name__)
 
-COVER_WIDTH = 1600
-COVER_HEIGHT = 2560
-MARGIN = 130
-CONTENT_WIDTH = COVER_WIDTH - (2 * MARGIN)  # 1340px
-SPOT_BOX_SIZE = 960
+# Exact 3:4 aspect ratio matching modern Kindle E-Ink screens
+# (Paperwhite 1236x1648, Oasis/Colorsoft 1264x1680, Scribe 1860x2480, Basic 1072x1448)
+# so covers fill the lock screen and cover viewer edge-to-edge with zero black side bars.
+COVER_WIDTH = 1500
+COVER_HEIGHT = 2000
+MARGIN = 115
+CONTENT_WIDTH = COVER_WIDTH - (2 * MARGIN)  # 1270px
+SPOT_BOX_SIZE = 860
 
 PURE_WHITE = (255, 255, 255)
 PURE_BLACK = (0, 0, 0)
@@ -290,7 +294,7 @@ def _fit_title_typography(
     max_lines: int = 4,
 ) -> tuple[ImageFont.FreeTypeFont | ImageFont.ImageFont, list[str], int]:
     """Pick the largest editorial serif size that wraps the title cleanly within max_lines."""
-    candidate_sizes = (112, 102, 92, 84, 76, 68)
+    candidate_sizes = (96, 86, 78, 70, 64, 58)
     chosen_font = _load_font("serif_bold", candidate_sizes[-1])
     chosen_lines: list[str] = []
     chosen_size = candidate_sizes[-1]
@@ -302,7 +306,7 @@ def _fit_title_typography(
         chosen_lines = lines
         chosen_size = size
         # Prefer <= 3 lines when larger sizes fit, or up to 4 lines without truncation
-        if not truncated and (len(lines) <= 3 or size <= 84):
+        if not truncated and (len(lines) <= 3 or size <= 70):
             break
 
     return chosen_font, chosen_lines, chosen_size
@@ -628,7 +632,7 @@ def render_cover_jpeg(
     source_type: str = "url",
     sketch_bytes: bytes | None = None,
 ) -> bytes:
-    """Deterministically compose the 1600x2560 black-and-white Kindle cover JPEG."""
+    """Deterministically compose the 1500x2000 (3:4) black-and-white Kindle cover JPEG."""
     canvas = Image.new("RGB", (COVER_WIDTH, COVER_HEIGHT), PURE_WHITE)
     draw = ImageDraw.Draw(canvas)
 
@@ -636,7 +640,7 @@ def render_cover_jpeg(
     read_minutes = estimate_read_minutes(doc.markdown_body)
     category = (doc.category or "ARTICLE").strip().upper()
     eyebrow_text = f"{category} · {read_minutes} MIN READ"
-    eyebrow_font = _load_font("sans_bold", 34)
+    eyebrow_font = _load_font("sans_bold", 30)
     eyebrow_y = MARGIN
     _draw_tracked_text(draw, (MARGIN, eyebrow_y), eyebrow_text, eyebrow_font, INK_DARK, tracking=4)
     _, eyebrow_h = _measure_tracked_text(draw, eyebrow_text, eyebrow_font, tracking=4)
@@ -648,15 +652,15 @@ def render_cover_jpeg(
         max_width=CONTENT_WIDTH,
         max_lines=4,
     )
-    line_step = int(round(title_size * 1.18))
-    cursor_y = eyebrow_y + eyebrow_h + 54
+    line_step = int(round(title_size * 1.16))
+    cursor_y = eyebrow_y + eyebrow_h + 42
     for line in title_lines:
         draw.text((MARGIN, cursor_y), line, font=title_font, fill=PURE_BLACK)
         cursor_y += line_step
 
     # 3. Italic serif Author below title
     author_text = (doc.author or "Unknown").strip()
-    author_font = _load_font("serif_italic", 50)
+    author_font = _load_font("serif_italic", 44)
     author_lines, _ = _wrap_text_lines(
         draw,
         author_text,
@@ -664,30 +668,30 @@ def render_cover_jpeg(
         max_width=CONTENT_WIDTH,
         max_lines=2,
     )
-    cursor_y += 22
+    cursor_y += 18
     for line in author_lines:
         draw.text((MARGIN, cursor_y), line, font=author_font, fill=INK_DARK)
-        cursor_y += 62
+        cursor_y += 54
 
     header_bottom_y = cursor_y
 
     # 4. Bottom footer: crisp horizontal rule stopping left of bottom-right logo,
     #    subtle domain/source label bottom-left, crisp monochrome mark + label bottom-right
     badge = detect_source_badge(source_url=source_url, source_type=source_type)
-    badge_font = _load_font("sans_bold", 30)
-    domain_font = _load_font("sans_regular", 32)
-    mark_size = 42
-    mark_gap = 18
+    badge_font = _load_font("sans_bold", 28)
+    domain_font = _load_font("sans_regular", 30)
+    mark_size = 40
+    mark_gap = 16
 
     badge_w, badge_h = _measure_tracked_text(draw, badge.badge_label, badge_font, tracking=3)
     right_block_w = mark_size + mark_gap + badge_w
     right_block_x = COVER_WIDTH - MARGIN - right_block_w
 
-    footer_center_y = COVER_HEIGHT - MARGIN - 46
+    footer_center_y = COVER_HEIGHT - MARGIN - 40
     rule_y = footer_center_y
 
     # Horizontal rule stops cleanly to the left of the bottom-right logo block
-    rule_end_x = max(MARGIN + 120, right_block_x - 38)
+    rule_end_x = max(MARGIN + 120, right_block_x - 34)
     draw.line([(MARGIN, rule_y), (rule_end_x, rule_y)], fill=PURE_BLACK, width=3)
 
     # Bottom-right monochrome mark + uppercase label vertically centered with the rule
@@ -707,7 +711,7 @@ def render_cover_jpeg(
     )
 
     # Subtle bottom-left domain/source label below the horizontal rule
-    domain_y = rule_y + 24
+    domain_y = rule_y + 20
     domain_lines, _ = _wrap_text_lines(
         draw,
         badge.domain_label,
@@ -718,14 +722,14 @@ def render_cover_jpeg(
     if domain_lines:
         draw.text((MARGIN, domain_y), domain_lines[0], font=domain_font, fill=INK_MUTED)
 
-    # 5. Center spot illustration (~960x960) between header and footer rule
+    # 5. Center spot illustration between header and footer rule
     if sketch_bytes:
         try:
-            available_h = max(320, (rule_y - 90) - (header_bottom_y + 60))
+            available_h = max(320, (rule_y - 68) - (header_bottom_y + 44))
             spot_size = min(SPOT_BOX_SIZE, available_h)
             sketch_img = postprocess_ink_sketch(sketch_bytes, target_box=spot_size)
             spot_x = (COVER_WIDTH - spot_size) // 2
-            spot_y = header_bottom_y + 60 + max(0, (available_h - spot_size) // 2)
+            spot_y = header_bottom_y + 44 + max(0, (available_h - spot_size) // 2)
             canvas.paste(sketch_img, (spot_x, spot_y))
         except Exception as exc:
             logger.warning("Failed to post-process cover sketch (%s); keeping typography-only cover.", exc)
@@ -755,7 +759,7 @@ async def generate_cover(
     source_type: str = "url",
     cover_mode: str | None = None,
 ) -> bytes | None:
-    """Generate a 1600x2560 Kindle cover JPEG, never failing Kindle delivery.
+    """Generate a 1500x2000 (3:4) Kindle cover JPEG, never failing Kindle delivery.
 
     - ``cover_mode='none'`` -> returns None (no cover embedded).
     - ``cover_mode='minimal'`` or ``GENERATE_COVERS=false`` -> typography-only cover.

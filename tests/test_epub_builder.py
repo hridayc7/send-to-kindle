@@ -5,16 +5,30 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-from app.epub_builder import build_epub, render_markdown_to_html, sanitize_filename
+from app.epub_builder import (
+    build_epub,
+    format_book_title,
+    render_markdown_to_html,
+    sanitize_filename,
+)
 from app.llm import KindleDocument
 
 
+def test_format_book_title():
+    assert format_book_title("How to fix your entire life in 1 day") == "How to Fix Your Entire Life in 1 Day"
+    assert format_book_title("how_to_fix_your_life | X") == "How to Fix Your Life"
+    assert format_book_title("Building iOS apps with AI and LLMs") == "Building iOS Apps with AI and LLMs"
+    assert format_book_title("   ") == "Kindle Document"
+
+
 def test_sanitize_filename():
-    assert sanitize_filename("Hello, World! (2026)") == "Hello_World_2026.epub"
-    assert sanitize_filename("   !!!   ") == "kindle_document.epub"
-    long_name = sanitize_filename("a" * 200)
+    assert sanitize_filename("How to fix your entire life in 1 day") == "How to Fix Your Entire Life in 1 Day.epub"
+    assert sanitize_filename("Hello: World? / 2026") == "Hello World 2026.epub"
+    assert sanitize_filename("   ///   ") == "Kindle Document.epub"
+    long_name = sanitize_filename("A Very Thoughtful Essay About " * 6, max_length=60)
     assert long_name.endswith(".epub")
-    assert len(long_name) <= 85
+    assert "_" not in long_name
+    assert len(long_name) <= 65
 
 
 def test_render_markdown_extensions_fenced_code_tables_smarty():
@@ -60,7 +74,7 @@ def test_build_epub_creates_valid_kindle_archive(tmp_path: Path):
     )
 
     assert epub_path.is_file()
-    assert epub_path.name == "Systems_Design_Notes.epub"
+    assert epub_path.name == "Systems Design & Notes.epub"
 
     with zipfile.ZipFile(epub_path, "r") as zf:
         names = set(zf.namelist())
@@ -114,9 +128,14 @@ def test_build_epub_embeds_cover_jpeg(tmp_path: Path):
         embedded_bytes = zf.read("EPUB/cover.jpg")
         assert embedded_bytes == cover_bytes
         with Image.open(io.BytesIO(embedded_bytes)) as img:
-            assert img.size == (1600, 2560)
+            assert img.size == (1500, 2000)
+
+        cover_xhtml = zf.read("EPUB/cover.xhtml").decode("utf-8")
+        assert 'viewBox="0 0 1500 2000"' in cover_xhtml
+        assert "@page { margin: 0; padding: 0; }" in cover_xhtml
 
         opf = zf.read("EPUB/content.opf").decode("utf-8")
         assert 'href="cover.jpg"' in opf
         assert 'properties="cover-image"' in opf
+        assert 'properties="svg"' in opf
         assert 'name="cover"' in opf

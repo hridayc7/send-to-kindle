@@ -114,10 +114,11 @@ def test_render_cover_jpeg_dimensions_and_pure_white_background():
     with Image.open(io.BytesIO(cover_bytes)) as img:
         assert img.format == "JPEG"
         assert img.size == (COVER_WIDTH, COVER_HEIGHT)
-        assert img.size == (1600, 2560)
+        assert img.size == (1500, 2000)
+        assert img.width / img.height == pytest.approx(0.75)
         # Corners must remain pure white #FFFFFF
         assert img.getpixel((10, 10)) == (255, 255, 255)
-        assert img.getpixel((1589, 2549)) == (255, 255, 255)
+        assert img.getpixel((1489, 1989)) == (255, 255, 255)
         # Ensure black ink (typography, sketch, rule, logo) was drawn
         min_luma, max_luma = img.convert("L").getextrema()
         assert min_luma < 20
@@ -139,7 +140,7 @@ def test_render_cover_supports_all_source_marks():
     for url, src_type in cases:
         jpeg = render_cover_jpeg(doc, source_url=url, source_type=src_type)
         with Image.open(io.BytesIO(jpeg)) as img:
-            assert img.size == (1600, 2560)
+            assert img.size == (1500, 2000)
 
 
 def test_build_sketch_prompt_enforces_strict_xkcd_style():
@@ -198,14 +199,14 @@ async def test_generate_cover_fallback_when_disabled_or_ai_fails(base_settings: 
         markdown_body="Some content here.",
     )
 
-    # 1. GENERATE_COVERS=false -> skips AI sketch generation, still returns 1600x2560 typography cover
+    # 1. GENERATE_COVERS=false -> skips AI sketch generation, still returns 1500x2000 typography cover
     disabled_settings = base_settings.model_copy(update={"generate_covers": False})
     with patch("app.cover_builder.generate_sketch_bytes", new=AsyncMock()) as mock_ai:
         cover_bytes = await generate_cover(doc, disabled_settings, source_url="https://x.com/a/status/1")
     mock_ai.assert_not_awaited()
     assert cover_bytes is not None
     with Image.open(io.BytesIO(cover_bytes)) as img:
-        assert img.size == (1600, 2560)
+        assert img.size == (1500, 2000)
 
     # 2. cover_mode="minimal" -> skips AI sketch even when GENERATE_COVERS=true
     with patch("app.cover_builder.generate_sketch_bytes", new=AsyncMock()) as mock_ai:
@@ -213,7 +214,7 @@ async def test_generate_cover_fallback_when_disabled_or_ai_fails(base_settings: 
     mock_ai.assert_not_awaited()
     assert cover_minimal is not None
     with Image.open(io.BytesIO(cover_minimal)) as img:
-        assert img.size == (1600, 2560)
+        assert img.size == (1500, 2000)
 
     # 3. cover_mode="none" -> returns None
     with patch("app.cover_builder.generate_sketch_bytes", new=AsyncMock()) as mock_ai:
@@ -221,9 +222,9 @@ async def test_generate_cover_fallback_when_disabled_or_ai_fails(base_settings: 
     mock_ai.assert_not_awaited()
     assert cover_none is None
 
-    # 4. AI image generation fails -> gracefully falls back to typography-only 1600x2560 cover
+    # 4. AI image generation fails -> gracefully falls back to typography-only 1500x2000 cover
     with patch("google.genai.Client", side_effect=RuntimeError("API quota exceeded")):
         cover_fallback = await generate_cover(doc, base_settings, cover_mode="ai")
     assert cover_fallback is not None
     with Image.open(io.BytesIO(cover_fallback)) as img:
-        assert img.size == (1600, 2560)
+        assert img.size == (1500, 2000)

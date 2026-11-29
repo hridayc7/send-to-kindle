@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import Settings, get_settings
 from app.cover_builder import generate_cover, normalize_cover_mode
-from app.epub_builder import build_epub
+from app.epub_builder import build_epub, format_book_title
 from app.ingest import IngestionError, ingest_content
 from app.llm import LLMError, get_llm_provider
 from app.mailer import MailerError, cleanup_temp_epub, send_epub_to_kindle
@@ -87,6 +87,7 @@ async def run_pipeline(
 
     provider = get_llm_provider(settings)
     doc = await provider.format_for_kindle(ingested)
+    doc = doc.model_copy(update={"title": format_book_title(doc.title)})
 
     cover_bytes = await generate_cover(
         doc,

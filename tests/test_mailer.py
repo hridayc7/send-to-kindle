@@ -51,7 +51,7 @@ def test_send_epub_to_kindle_tls_587_and_deletes_temp_file(base_settings: Settin
     attachments = list(sent_msg.iter_attachments())
     assert len(attachments) == 1
     assert attachments[0].get_content_type() == "application/epub+zip"
-    assert attachments[0].get_filename() == "Kindle_Delivery_Test.epub"
+    assert attachments[0].get_filename() == "Kindle Delivery Test.epub"
 
     # Temp file and isolated stk_epub_ directory must be deleted
     assert not epub_path.exists()

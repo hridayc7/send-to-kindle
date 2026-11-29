@@ -36,8 +36,8 @@ Guidelines:
 4. For X/Twitter threads, merge connected posts into a coherent, readable essay or clearly sequenced sections while preserving the author's voice.
 5. For images, faithfully transcribe all readable text, preserve structure (headings, lists, tables, code), and concisely describe important visual diagrams or charts in prose if helpful.
 6. Return strictly valid JSON with keys:
-   - "title": Concise, accurate document title.
-   - "author": Author name, handle, publication, or "Unknown" if unavailable.
+   - "title": Clean, concise, Title-Case book title suitable for a Kindle library (e.g., "How to Fix Your Entire Life in 1 Day"; no site suffixes like "| X" or "on Substack", no snake_case/underscores, no raw URLs, ideally under 65 characters).
+   - "author": Clean human author name or publication in natural casing (e.g., "Dan Koe" rather than "DAN KOE (@thedankoe)"; include an @handle only if no real name is available, or "Unknown" if unavailable).
    - "category": Short uppercase 1-word (or 2-word max) tag classifying the piece, such as "ESSAY", "ARTICLE", "THREAD", "GUIDE", or "NOTES".
    - "cover_sketch_idea": One concrete, clever sentence describing a witty xkcd-style visual metaphor for a wordless pen-and-ink spot illustration capturing the core idea of the piece (e.g., "A stick figure balancing an enormous stack of teacups labeled nothing on a tiny unicycle" — except NEVER include any words, letters, labels, numbers, glowing brains, futuristic robots, holograms, or generic AI clichés).
    - "markdown_body": The complete formatted Markdown body.
