@@ -1,0 +1,273 @@
+# send-to-kindle
+
+A FastAPI microservice designed for **Google Cloud Run** that turns web articles, X/Twitter threads, pasted text, or screenshots/images into clean, Kindle-friendly `.epub` books using a multimodal LLM and emails them straight to your Kindle.
+
+## Architecture
+
+```text
+iOS Shortcut / curl
+   │  POST /send (X-API-Key, multipart: url | text | image)
+   ▼
+app/main.py (FastAPI)
+   ├── SYNC_MODE=true  (Cloud Run): runs inline -> 200 OK
+   └── SYNC_MODE=false (always-on): BackgroundTasks -> 202 Accepted
+   │
+   ▼
+app/ingest.py
+   ├── image bytes -> passed directly to multimodal LLM
+   ├── raw text    -> passed directly to LLM
+   └── url         -> https://r.jina.ai/{url} (httpx)
+                      └─ fallback to headless Playwright (Chromium + cookies.json / X_COOKIES_B64)
+                         for x.com / twitter.com or failed / short / login-wall pages
+   │
+   ▼
+app/llm.py (Swappable via LLM_PROVIDER)
+   ├── google-genai (default: gemini-3.5-flash-lite, structured JSON, no deprecated temperature)
+   ├── litert_lm    (on-device .litertlm bundle or `litert-lm serve`)
+   └── openai       (OpenAI structured outputs + vision)
+   │  -> { title, author, markdown_body }
+   ▼
+app/epub_builder.py
+   └── markdown (fenced_code, tables, smarty) + ebooklib + Kindle-friendly CSS (no pandoc)
+   │
+   ▼
+app/mailer.py
+   └── smtplib STARTTLS (:587) -> KINDLE_EMAIL (e.g. hridayc_KDCMPX@kindle.com)
+       + guaranteed temporary .epub cleanup
+```
+
+## Project Layout
+
+```text
+app/
+├── main.py          # FastAPI app: GET /health, POST /send, X-API-Key auth, SYNC_MODE
+├── config.py        # Pydantic Settings loaded from environment / .env
+├── ingest.py        # Jina Reader + Playwright fallback + X cookie loader + text/image ingest
+├── llm.py           # Swappable google-genai, litert_lm, and openai providers
+├── epub_builder.py  # Pure-Python Markdown -> EPUB with Kindle-friendly CSS (no pandoc)
+└── mailer.py        # SMTP TLS (:587) delivery to Kindle + guaranteed temp file cleanup
+scripts/
+└── save_x_cookies.py  # Local headed Chromium helper to capture X cookies & X_COOKIES_B64
+tests/                 # Pytest unit & integration test suite
+Dockerfile             # Playwright-ready container binding ${PORT:-8000}
+.env.example           # Environment variable template
+requirements.txt       # Runtime dependencies
+requirements-dev.txt   # Test dependencies (pytest, pytest-asyncio)
+```
+
+---
+
+## API Reference
+
+### `GET /health`
+
+Returns service health and active runtime settings:
+
+```bash
+curl https://<your-cloud-run-url>/health
+```
+
+```json
+{
+  "status": "ok",
+  "llm_provider": "google-genai",
+  "sync_mode": true
+}
+```
+
+### `POST /send`
+
+Requires header `X-API-Key: <API_KEY>` and multipart form data with at least one of `url`, `text`, or `image` (optional `title` hint and `kindle_email` override are also supported).
+
+**Send a URL:**
+
+```bash
+curl -X POST https://<your-cloud-run-url>/send \
+  -H "X-API-Key: $API_KEY" \
+  -F "url=https://example.com/long-essay"
+```
+
+**Send raw text:**
+
+```bash
+curl -X POST https://<your-cloud-run-url>/send \
+  -H "X-API-Key: $API_KEY" \
+  -F "title=Meeting Notes" \
+  -F "text=Paste any notes, essay draft, or excerpt here..."
+```
+
+**Send an image (screenshot, book page, slide, handwritten note):**
+
+```bash
+curl -X POST https://<your-cloud-run-url>/send \
+  -H "X-API-Key: $API_KEY" \
+  -F "image=@screenshot.png"
+```
+
+- When `SYNC_MODE=true` (default for Cloud Run): returns `200 OK` after the EPUB has been emailed.
+- When `SYNC_MODE=false`: returns `202 Accepted` immediately and processes via FastAPI `BackgroundTasks`.
+
+---
+
+## Local Setup & Testing
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+playwright install chromium
+
+cp .env.example .env
+# Edit .env with your API_KEY, GEMINI_API_KEY, SMTP credentials, and KINDLE_EMAIL
+
+uvicorn app.main:app --reload --port 8000
+```
+
+Run the test suite:
+
+```bash
+pytest -v
+```
+
+---
+
+## Amazon Kindle Setup
+
+1. Open **Amazon → Manage Your Content and Devices → Preferences → Personal Document Settings**.
+2. Note your **Send-to-Kindle E-Mail Address** (for example, `hridayc_KDCMPX@kindle.com`) and set `KINDLE_EMAIL` to it.
+3. Under **Approved Personal Document E-mail List**, add your `SENDER_EMAIL` (e.g., your Gmail address).
+4. If using Gmail (`SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`), create a **Google App Password** (requires 2FA enabled) and set it as `SMTP_PASSWORD`.
+
+---
+
+## Capturing X / Twitter Cookies (Optional)
+
+X/Twitter aggressively blocks unauthenticated scrapes. To send X posts and threads reliably:
+
+1. Run the helper script locally (requires a display):
+
+   ```bash
+   python scripts/save_x_cookies.py
+   ```
+
+2. Log into X in the Chromium window that opens, wait for your home feed to load, and press **ENTER** in the terminal.
+3. The script writes `cookies.json` locally and prints a single-line `X_COOKIES_B64` value.
+4. For **local runs**, keep `cookies.json` in the repo root (it is git-ignored).
+5. For **Google Cloud Run**, store the printed base64 string in Secret Manager or the `X_COOKIES_B64` environment variable.
+
+---
+
+## Swapping LLM Providers
+
+Set `LLM_PROVIDER` in your environment:
+
+| `LLM_PROVIDER` | Required Config | Notes |
+| --- | --- | --- |
+| `google-genai` *(default)* | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | Uses `GEMINI_MODEL=gemini-3.5-flash-lite`, structured JSON output, omits deprecated `temperature`. |
+| `openai` | `OPENAI_API_KEY` | Uses `OPENAI_MODEL=gpt-4o-mini` (or any vision-capable model) with structured outputs. |
+| `litert_lm` | `LITERT_MODEL_PATH` *(or `LITERT_BASE_URL`)* | Uses local `litert_lm.Engine` (install `litert-lm-api`) or an HTTP `litert-lm serve` endpoint. |
+
+---
+
+## Deploying to Google Cloud Run
+
+> **Why `SYNC_MODE=true`?** By default Cloud Run throttles CPU immediately after returning an HTTP response, which would freeze or kill FastAPI `BackgroundTasks`. Keep `SYNC_MODE=true` on Cloud Run so the entire pipeline completes before returning `200 OK`.
+
+### 1. Store Sensitive Values in Secret Manager
+
+```bash
+export PROJECT_ID="your-gcp-project-id"
+export REGION="us-central1"
+gcloud config set project "$PROJECT_ID"
+
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com
+
+printf '%s' "your-strong-api-key"    | gcloud secrets create stk-api-key --data-file=-
+printf '%s' "your-gemini-api-key"    | gcloud secrets create stk-gemini-key --data-file=-
+printf '%s' "your-smtp-app-password" | gcloud secrets create stk-smtp-password --data-file=-
+# Optional X/Twitter cookies from scripts/save_x_cookies.py:
+printf '%s' "$(base64 -w0 cookies.json)" | gcloud secrets create stk-x-cookies-b64 --data-file=-
+```
+
+Grant your Cloud Run runtime service account access to read secrets (`roles/secretmanager.secretAccessor`):
+
+```bash
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+
+for SECRET in stk-api-key stk-gemini-key stk-smtp-password stk-x-cookies-b64; do
+  gcloud secrets add-iam-policy-binding "$SECRET" \
+    --member="serviceAccount:${SA}" \
+    --role="roles/secretmanager.secretAccessor"
+done
+```
+
+### 2. Deploy Directly From Source
+
+Playwright's headless Chromium needs at least **1–2 GiB RAM** and a generous request timeout (e.g., `180s`):
+
+```bash
+gcloud run deploy send-to-kindle \
+  --source . \
+  --region "$REGION" \
+  --allow-unauthenticated \
+  --memory 2Gi \
+  --cpu 2 \
+  --timeout 180 \
+  --concurrency 4 \
+  --min-instances 0 \
+  --max-instances 3 \
+  --set-env-vars "SYNC_MODE=true,LLM_PROVIDER=google-genai,GEMINI_MODEL=gemini-3.5-flash-lite,SMTP_HOST=smtp.gmail.com,SMTP_PORT=587,SMTP_USERNAME=your.email@gmail.com,SENDER_EMAIL=your.email@gmail.com,KINDLE_EMAIL=hridayc_KDCMPX@kindle.com" \
+  --set-secrets "API_KEY=stk-api-key:latest,GEMINI_API_KEY=stk-gemini-key:latest,SMTP_PASSWORD=stk-smtp-password:latest,X_COOKIES_B64=stk-x-cookies-b64:latest"
+```
+
+*(Authentication is enforced by the `X-API-Key` header in `app/main.py`, so `--allow-unauthenticated` lets iOS Shortcuts reach the Cloud Run URL directly.)*
+
+### 3. Verify Deployment
+
+```bash
+SERVICE_URL=$(gcloud run services describe send-to-kindle --region "$REGION" --format='value(status.url)')
+curl "$SERVICE_URL/health"
+```
+
+---
+
+## iOS Shortcut Guide (Share Sheet)
+
+Set up a single iOS Shortcut that appears in the Share Sheet for **Safari pages, X/Twitter posts, selected text, and screenshots/photos**:
+
+1. Open the **Shortcuts** app on your iPhone/iPad and tap **+** to create a new shortcut named **Send to Kindle**.
+2. Tap the **ⓘ** (Info) icon at the bottom → enable **Show in Share Sheet**.
+3. Tap the input banner at the top (**Receive Any input from Share Sheet**) and allow: **URLs, Articles, Safari web pages, Images, Text, Rich Text**. Set *If there's no input* → **Ask For Text**.
+4. Add actions in order:
+   1. **Get Type** of `Shortcut Input`.
+   2. **If** `Type` **is** `Image` (or `Photo Media`):
+      - Add **Get Contents of URL**:
+        - **URL**: `https://<your-cloud-run-url>/send`
+        - **Method**: `POST`
+        - **Headers**:
+          - `X-API-Key`: `<your API_KEY>`
+        - **Request Body**: `Form`
+        - Add Form Field → Type **File**, Key `image`, Value `Shortcut Input`.
+   3. **Otherwise**:
+      - Add **Get URLs from Input** (`Shortcut Input`).
+      - **If** `URLs` **has any value**:
+        - Add **Get Contents of URL**:
+          - **URL**: `https://<your-cloud-run-url>/send`
+          - **Method**: `POST`
+          - **Headers**: `X-API-Key`: `<your API_KEY>`
+          - **Request Body**: `Form`
+          - Add Form Field → Type **Text**, Key `url`, Value `URLs` *(first item)*.
+      - **Otherwise**:
+        - Add **Get Contents of URL**:
+          - **URL**: `https://<your-cloud-run-url>/send`
+          - **Method**: `POST`
+          - **Headers**: `X-API-Key`: `<your API_KEY>`
+          - **Request Body**: `Form`
+          - Add Form Field → Type **Text**, Key `text`, Value `Shortcut Input`.
+   4. **End If**
+5. *(Optional)* Parse confirmation feedback:
+   - Add **Get Dictionary Value** → Key `title` in `Contents of URL`.
+   - Add **Show Notification** → Title `Sent to Kindle`, Body `Dictionary Value`.
+
+Now whenever you tap **Share → Send to Kindle** from Safari, X, Photos, or Notes, your document is converted into a crisp EPUB and delivered to your Kindle automatically!

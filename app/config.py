@@ -1,0 +1,134 @@
+"""Application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Optional
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Typed configuration for the send-to-kindle FastAPI service."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # API security and execution mode
+    api_key: str = Field(default="", description="Required X-API-Key header secret.")
+    sync_mode: bool = Field(
+        default=True,
+        description=(
+            "When True (recommended for Cloud Run), process requests inline before "
+            "returning 200 OK. When False, return 202 Accepted and run via BackgroundTasks."
+        ),
+    )
+    log_level: str = Field(default="INFO", description="Python logging level.")
+
+    # LLM provider configuration
+    llm_provider: str = Field(
+        default="google-genai",
+        description="LLM backend: 'google-genai' (default, alias 'gemini'), 'litert_lm', or 'openai'.",
+    )
+    gemini_api_key: str = Field(default="", description="Google AI Studio / Gemini API key.")
+    google_api_key: str = Field(
+        default="",
+        description="Fallback environment variable name for Gemini API key.",
+    )
+    gemini_model: str = Field(
+        default="gemini-3.5-flash-lite",
+        description="Gemini model identifier for google-genai.",
+    )
+
+    openai_api_key: str = Field(default="", description="OpenAI API key.")
+    openai_model: str = Field(default="gpt-4o-mini", description="OpenAI chat model.")
+    openai_base_url: Optional[str] = Field(
+        default=None,
+        description="Optional OpenAI-compatible base URL.",
+    )
+
+    litert_model_path: str = Field(
+        default="",
+        description="Local path to a .litertlm model bundle for litert_lm provider.",
+    )
+    litert_backend: str = Field(
+        default="cpu",
+        description="LiteRT-LM inference backend: 'cpu', 'gpu', or 'npu'.",
+    )
+    litert_vision_backend: str = Field(
+        default="cpu",
+        description="LiteRT-LM vision encoder backend for multimodal models.",
+    )
+    litert_base_url: Optional[str] = Field(
+        default=None,
+        description="Optional base URL for a running `litert-lm serve` HTTP server.",
+    )
+    litert_model_name: str = Field(
+        default="litert-lm",
+        description="Model name sent when using `litert-lm serve` HTTP mode.",
+    )
+
+    # Content ingestion / scraping
+    jina_reader_base_url: str = Field(
+        default="https://r.jina.ai/",
+        description="Base URL prefix for Jina Reader.",
+    )
+    jina_api_key: str = Field(
+        default="",
+        description="Optional Jina Reader API key for higher rate limits.",
+    )
+    http_timeout_seconds: float = Field(
+        default=30.0,
+        description="Timeout in seconds for outbound HTTP requests.",
+    )
+    min_extracted_chars: int = Field(
+        default=200,
+        description="Minimum character count from Jina Reader before triggering Playwright fallback.",
+    )
+    playwright_timeout_ms: int = Field(
+        default=30000,
+        description="Playwright page navigation timeout in milliseconds.",
+    )
+    x_cookies_path: str = Field(
+        default="cookies.json",
+        description="Path to saved Playwright/browser cookies JSON file.",
+    )
+    x_cookies_b64: str = Field(
+        default="",
+        description="Base64-encoded JSON cookies string (ideal for Cloud Run secrets/env vars).",
+    )
+
+    # SMTP / Kindle delivery
+    smtp_host: str = Field(default="smtp.gmail.com", description="SMTP server hostname.")
+    smtp_port: int = Field(default=587, description="SMTP STARTTLS port.")
+    smtp_username: str = Field(default="", description="SMTP login username.")
+    smtp_password: str = Field(default="", description="SMTP login password or app password.")
+    sender_email: str = Field(
+        default="",
+        description="Approved sender address (defaults to SMTP_USERNAME if unset).",
+    )
+    kindle_email: str = Field(
+        default="hridayc_KDCMPX@kindle.com",
+        description="Target Send-to-Kindle email address.",
+    )
+
+    @property
+    def effective_gemini_api_key(self) -> str:
+        """Return GEMINI_API_KEY or fall back to GOOGLE_API_KEY."""
+        return self.gemini_api_key or self.google_api_key
+
+    @property
+    def effective_sender_email(self) -> str:
+        """Return SENDER_EMAIL or fall back to SMTP_USERNAME."""
+        return self.sender_email or self.smtp_username
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    return Settings()
