@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.archive import reset_archive_store_cache
 from app.config import Settings, get_settings
 
 
@@ -26,12 +27,15 @@ def base_settings() -> Settings:
         kindle_email="hridayc_KDCMPX@kindle.com",
         x_cookies_path="/nonexistent/cookies.json",
         x_cookies_b64="",
+        archive_backend="memory",
     )
 
 
 @pytest.fixture(autouse=True)
 def clear_settings_cache():
-    """Ensure cached settings do not leak between tests."""
+    """Ensure cached settings and archive store do not leak between tests."""
     get_settings.cache_clear()
+    reset_archive_store_cache()
     yield
     get_settings.cache_clear()
+    reset_archive_store_cache()

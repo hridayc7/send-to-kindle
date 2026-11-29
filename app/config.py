@@ -128,6 +128,20 @@ class Settings(BaseSettings):
         description="Target Send-to-Kindle email address.",
     )
 
+    # Persistent sent-items archive (Cloud Firestore on Cloud Run, in-memory fallback locally)
+    archive_backend: str = Field(
+        default="auto",
+        description="Archive storage backend: 'auto', 'firestore', 'memory', or 'none'.",
+    )
+    firestore_collection: str = Field(
+        default="kindle_archive",
+        description="Cloud Firestore collection name for archived sent documents.",
+    )
+    gcp_project_id: str = Field(
+        default="",
+        description="Optional GCP project ID override for Cloud Firestore.",
+    )
+
     @property
     def effective_gemini_api_key(self) -> str:
         """Return GEMINI_API_KEY or fall back to GOOGLE_API_KEY."""

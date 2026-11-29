@@ -1,0 +1,352 @@
+"""Persistent archive storage for documents sent to Kindle (Cloud Firestore + in-memory fallback)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import logging
+import os
+import threading
+import uuid
+from abc import ABC, abstractmethod
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from PIL import Image
+
+from app.config import Settings
+
+logger = logging.getLogger(__name__)
+
+THUMB_WIDTH = 600
+THUMB_HEIGHT = 800
+
+
+@dataclass
+class ArchiveItem:
+    """Metadata and optional 3:4 JPEG cover thumbnail for a sent Kindle document."""
+
+    id: str
+    title: str
+    author: str
+    category: str
+    read_minutes: int
+    source_url: str | None
+    source_type: str
+    domain_label: str
+    badge_label: str
+    extraction_method: str
+    cover_embedded: bool
+    cover_sketch_idea: str
+    kindle_email: str
+    sent_at: str
+    cover_thumb_b64: str | None = None
+
+    def to_public_dict(self) -> dict[str, Any]:
+        """Serialize metadata for the web UI without inlining raw base64 cover bytes."""
+        has_cover = bool(self.cover_thumb_b64)
+        return {
+            "id": self.id,
+            "title": self.title,
+            "author": self.author,
+            "category": self.category,
+            "read_minutes": self.read_minutes,
+            "source_url": self.source_url,
+            "source_type": self.source_type,
+            "domain_label": self.domain_label,
+            "badge_label": self.badge_label,
+            "extraction_method": self.extraction_method,
+            "cover_embedded": self.cover_embedded,
+            "cover_sketch_idea": self.cover_sketch_idea,
+            "kindle_email": self.kindle_email,
+            "sent_at": self.sent_at,
+            "has_cover": has_cover,
+            "cover_url": f"/api/archive/{self.id}/cover" if has_cover else None,
+        }
+
+
+def make_cover_thumbnail_b64(cover_bytes: bytes | None) -> str | None:
+    """Downscale a 1500x2000 cover JPEG to a crisp 600x800 base64 thumbnail (~25-45 KB)."""
+    if not cover_bytes:
+        return None
+    try:
+        with Image.open(io.BytesIO(cover_bytes)) as img:
+            rgb = img.convert("RGB")
+            rgb.thumbnail((THUMB_WIDTH, THUMB_HEIGHT), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=84, optimize=True)
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception as exc:
+        logger.warning("Failed to build cover thumbnail: %s", exc)
+        return None
+
+
+def create_archive_item(
+    *,
+    title: str,
+    author: str,
+    category: str,
+    read_minutes: int,
+    source_url: str | None,
+    source_type: str,
+    domain_label: str,
+    badge_label: str,
+    extraction_method: str,
+    cover_embedded: bool,
+    cover_sketch_idea: str,
+    kindle_email: str,
+    cover_bytes: bytes | None = None,
+) -> ArchiveItem:
+    """Build a new ArchiveItem with generated UUID, UTC timestamp, and thumbnail."""
+    return ArchiveItem(
+        id=uuid.uuid4().hex,
+        title=title,
+        author=author,
+        category=category,
+        read_minutes=read_minutes,
+        source_url=source_url,
+        source_type=source_type,
+        domain_label=domain_label,
+        badge_label=badge_label,
+        extraction_method=extraction_method,
+        cover_embedded=cover_embedded,
+        cover_sketch_idea=cover_sketch_idea,
+        kindle_email=kindle_email,
+        sent_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        cover_thumb_b64=make_cover_thumbnail_b64(cover_bytes),
+    )
+
+
+class ArchiveStore(ABC):
+    """Abstract archive persistence layer."""
+
+    @abstractmethod
+    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
+        """Persist an ArchiveItem."""
+
+    @abstractmethod
+    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Return newest-first list of public archive metadata dicts."""
+
+    @abstractmethod
+    async def get_cover_bytes(self, item_id: str) -> bytes | None:
+        """Return decoded JPEG cover thumbnail bytes for an archived item."""
+
+    @abstractmethod
+    async def get_item(self, item_id: str) -> ArchiveItem | None:
+        """Return full ArchiveItem by ID, or None if not found."""
+
+    @abstractmethod
+    async def delete_item(self, item_id: str) -> bool:
+        """Remove an item from the archive. Returns True if deleted."""
+
+
+class NullArchiveStore(ArchiveStore):
+    """No-op archive store when ARCHIVE_BACKEND=none."""
+
+    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
+        return item
+
+    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
+        return []
+
+    async def get_cover_bytes(self, item_id: str) -> bytes | None:
+        return None
+
+    async def get_item(self, item_id: str) -> ArchiveItem | None:
+        return None
+
+    async def delete_item(self, item_id: str) -> bool:
+        return False
+
+
+class MemoryArchiveStore(ArchiveStore):
+    """Thread-safe in-memory archive store for local development and tests."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: dict[str, ArchiveItem] = {}
+
+    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
+        with self._lock:
+            self._items[item.id] = item
+        return item
+
+    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._lock:
+            ordered = sorted(
+                self._items.values(),
+                key=lambda x: x.sent_at,
+                reverse=True,
+            )[:limit]
+        return [item.to_public_dict() for item in ordered]
+
+    async def get_cover_bytes(self, item_id: str) -> bytes | None:
+        with self._lock:
+            item = self._items.get(item_id)
+        if not item or not item.cover_thumb_b64:
+            return None
+        return base64.b64decode(item.cover_thumb_b64)
+
+    async def get_item(self, item_id: str) -> ArchiveItem | None:
+        with self._lock:
+            return self._items.get(item_id)
+
+    async def delete_item(self, item_id: str) -> bool:
+        with self._lock:
+            return self._items.pop(item_id, None) is not None
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+class FirestoreArchiveStore(ArchiveStore):
+    """Google Cloud Firestore archive store (uses ADC on Cloud Run)."""
+
+    def __init__(self, collection_name: str = "kindle_archive", project_id: str = "") -> None:
+        from google.cloud import firestore
+
+        kwargs: dict[str, Any] = {}
+        if project_id.strip():
+            kwargs["project"] = project_id.strip()
+        self._client = firestore.Client(**kwargs)
+        self._collection_name = collection_name
+
+    def _col(self) -> Any:
+        return self._client.collection(self._collection_name)
+
+    def _doc_to_item(self, doc_id: str, data: dict[str, Any]) -> ArchiveItem:
+        return ArchiveItem(
+            id=str(data.get("id") or doc_id),
+            title=str(data.get("title") or "Untitled"),
+            author=str(data.get("author") or "Unknown"),
+            category=str(data.get("category") or "ARTICLE"),
+            read_minutes=int(data.get("read_minutes") or 1),
+            source_url=data.get("source_url"),
+            source_type=str(data.get("source_type") or "url"),
+            domain_label=str(data.get("domain_label") or "web"),
+            badge_label=str(data.get("badge_label") or "WEB"),
+            extraction_method=str(data.get("extraction_method") or ""),
+            cover_embedded=bool(data.get("cover_embedded", False)),
+            cover_sketch_idea=str(data.get("cover_sketch_idea") or ""),
+            kindle_email=str(data.get("kindle_email") or ""),
+            sent_at=str(data.get("sent_at") or ""),
+            cover_thumb_b64=data.get("cover_thumb_b64"),
+        )
+
+    def _save_sync(self, item: ArchiveItem) -> ArchiveItem:
+        self._col().document(item.id).set(asdict(item))
+        return item
+
+    def _list_sync(self, limit: int) -> list[dict[str, Any]]:
+        from google.cloud import firestore
+
+        query = (
+            self._col()
+            .order_by("sent_at", direction=firestore.Query.DESCENDING)
+            .limit(limit)
+        )
+        results: list[dict[str, Any]] = []
+        for snap in query.stream():
+            data = snap.to_dict() or {}
+            item = self._doc_to_item(snap.id, data)
+            results.append(item.to_public_dict())
+        return results
+
+    def _get_sync(self, item_id: str) -> ArchiveItem | None:
+        snap = self._col().document(item_id).get()
+        if not snap.exists:
+            return None
+        return self._doc_to_item(snap.id, snap.to_dict() or {})
+
+    def _delete_sync(self, item_id: str) -> bool:
+        ref = self._col().document(item_id)
+        snap = ref.get()
+        if not snap.exists:
+            return False
+        ref.delete()
+        return True
+
+    async def save_item(self, item: ArchiveItem) -> ArchiveItem:
+        return await asyncio.to_thread(self._save_sync, item)
+
+    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._list_sync, limit)
+
+    async def get_cover_bytes(self, item_id: str) -> bytes | None:
+        item = await self.get_item(item_id)
+        if not item or not item.cover_thumb_b64:
+            return None
+        return base64.b64decode(item.cover_thumb_b64)
+
+    async def get_item(self, item_id: str) -> ArchiveItem | None:
+        return await asyncio.to_thread(self._get_sync, item_id)
+
+    async def delete_item(self, item_id: str) -> bool:
+        return await asyncio.to_thread(self._delete_sync, item_id)
+
+
+_store_lock = threading.Lock()
+_cached_store: ArchiveStore | None = None
+_cached_key: tuple[str, str, str] | None = None
+
+
+def get_archive_store(settings: Settings) -> ArchiveStore:
+    """Return a cached ArchiveStore instance based on settings.archive_backend."""
+    global _cached_store, _cached_key
+
+    backend = (settings.archive_backend or "auto").strip().lower()
+    cache_key = (backend, settings.firestore_collection, settings.gcp_project_id)
+
+    with _store_lock:
+        if _cached_store is not None and _cached_key == cache_key:
+            return _cached_store
+
+        store: ArchiveStore
+        if backend == "none":
+            store = NullArchiveStore()
+        elif backend == "memory":
+            store = MemoryArchiveStore()
+        elif backend == "firestore":
+            store = FirestoreArchiveStore(
+                collection_name=settings.firestore_collection,
+                project_id=settings.gcp_project_id,
+            )
+        else:
+            # 'auto': use Firestore on Cloud Run (K_SERVICE env var) or when explicitly configured,
+            # otherwise fall back to in-memory for local dev and unit tests.
+            on_cloud_run = bool(os.getenv("K_SERVICE"))
+            has_explicit_creds = bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or settings.gcp_project_id.strip())
+            if on_cloud_run or has_explicit_creds:
+                try:
+                    store = FirestoreArchiveStore(
+                        collection_name=settings.firestore_collection,
+                        project_id=settings.gcp_project_id,
+                    )
+                    logger.info(
+                        "Initialized FirestoreArchiveStore (collection=%s).",
+                        settings.firestore_collection,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Could not initialize Firestore (%s); falling back to MemoryArchiveStore.",
+                        exc,
+                    )
+                    store = MemoryArchiveStore()
+            else:
+                store = MemoryArchiveStore()
+
+        _cached_store = store
+        _cached_key = cache_key
+        return store
+
+
+def reset_archive_store_cache() -> None:
+    """Clear the cached ArchiveStore (useful in unit tests)."""
+    global _cached_store, _cached_key
+    with _store_lock:
+        _cached_store = None
+        _cached_key = None

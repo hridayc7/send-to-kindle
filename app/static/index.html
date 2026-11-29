@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Send to Kindle — Personal Reading Press</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,400&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <!-- Editorial Masthead -->
+    <header class="masthead">
+      <div class="masthead-left">
+        <div class="masthead-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="3" y="2.5" width="16.5" height="22" rx="1" stroke="#111111" stroke-width="1.6"/>
+            <path d="M7 8.5H15.5M7 12H13.5" stroke="#111111" stroke-width="1.4" stroke-linecap="round"/>
+            <path d="M16.5 20.5L24.5 12.5L26 14L18 22L15.2 22.8L16.5 20.5Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.4" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <p class="eyebrow">PERSONAL READING PRESS</p>
+          <h1 class="brand-title">Send to Kindle</h1>
+        </div>
+      </div>
+
+      <div class="masthead-right" id="masthead-controls" hidden>
+        <span class="kindle-pill" id="kindle-target-label"></span>
+        <button type="button" class="text-btn" id="logout-btn" title="Lock session">Lock</button>
+      </div>
+    </header>
+
+    <hr class="ink-rule" />
+
+    <!-- Passphrase Gate (Shown when locked) -->
+    <main id="auth-gate" class="auth-gate" hidden>
+      <div class="auth-card">
+        <div class="auth-sketch" aria-hidden="true">
+          <svg width="88" height="64" viewBox="0 0 88 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 49C22 44 34 44 44 50C54 44 66 44 76 49V19C66 14 54 14 44 20C34 14 22 14 12 19V49Z" stroke="#111111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M44 20V50" stroke="#111111" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M20 27C26 25 32 25.5 37 27.5M20 34C26 32 32 32.5 37 34.5M51 27.5C56 25.5 62 25 68 27M51 34.5C56 32.5 62 32 68 34" stroke="#111111" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <p class="eyebrow">PRIVATE EDITION</p>
+        <h2 class="auth-heading">Unlock Your Reading Press</h2>
+        <p class="auth-sub">Enter your passphrase once to send articles and browse your Kindle shelf on this device.</p>
+
+        <form id="login-form" class="auth-form" autocomplete="off">
+          <input
+            type="password"
+            id="passphrase-input"
+            class="ink-input"
+            placeholder="Enter passphrase…"
+            aria-label="Passphrase"
+            required
+          />
+          <button type="submit" class="ink-btn" id="login-submit">Unlock</button>
+        </form>
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+      </div>
+    </main>
+
+    <!-- Main App Workspace (Shown when unlocked) -->
+    <main id="app-workspace" hidden>
+      <!-- Hero Single-Input Send Section -->
+      <section class="hero-section" aria-label="Send to Kindle">
+        <form id="send-form" class="send-form">
+          <div class="input-frame" id="drop-zone">
+            <div class="input-row">
+              <textarea
+                id="smart-input"
+                class="smart-textarea"
+                rows="1"
+                placeholder="Paste a link, X article, or text — or drop a screenshot…"
+                aria-label="Article URL or text"
+              ></textarea>
+
+              <div class="input-actions">
+                <label class="icon-btn" for="image-file-input" title="Attach screenshot or image">
+                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <rect x="2.5" y="3.5" width="15" height="13" rx="1" stroke="currentColor" stroke-width="1.5"/>
+                    <circle cx="7" cy="7.5" r="1.3" fill="currentColor"/>
+                    <path d="M3 14.2L7.5 10.2L10.8 13L13.4 10.8L17 14.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <input type="file" id="image-file-input" accept="image/*" hidden />
+                </label>
+
+                <button type="submit" class="ink-btn send-btn" id="send-btn">
+                  <span id="send-btn-label">Send to Kindle</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Attached image preview pill -->
+            <div class="attachment-bar" id="attachment-bar" hidden>
+              <img id="attachment-thumb" class="attachment-thumb" alt="Attached preview" />
+              <span class="attachment-name" id="attachment-name"></span>
+              <button type="button" class="text-btn" id="clear-attachment-btn">Remove</button>
+            </div>
+          </div>
+
+          <div class="send-subbar">
+            <div class="cover-selector" role="radiogroup" aria-label="Cover style">
+              <span class="sub-label">COVER</span>
+              <button type="button" class="mode-link active" data-cover-mode="ai" aria-pressed="true">AI Sketch</button>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <button type="button" class="mode-link" data-cover-mode="minimal" aria-pressed="false">Typography</button>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <button type="button" class="mode-link" data-cover-mode="none" aria-pressed="false">None</button>
+            </div>
+            <span class="input-hint" id="input-mode-hint">Auto-detects URL, text, or image · ⌘↵ to send</span>
+          </div>
+
+          <p class="form-error" id="send-error" role="alert" hidden></p>
+        </form>
+      </section>
+
+      <!-- Live Sending & Cover Generation Stage -->
+      <section class="live-stage" id="live-stage" hidden aria-live="polite">
+        <div class="live-grid">
+          <!-- Live 3:4 E-Ink Book Cover Preview -->
+          <div class="live-cover-col">
+            <div class="cover-frame-34" id="live-cover-frame">
+              <!-- Layer A: Live typography & animated fine-liner sketching state -->
+              <div class="cover-draft" id="live-cover-draft">
+                <div class="draft-top">
+                  <p class="draft-eyebrow" id="draft-eyebrow">
+                    <span class="skel-bar skel-eyebrow"></span>
+                  </p>
+                  <h3 class="draft-title" id="draft-title">
+                    <span class="skel-bar skel-title-1"></span>
+                    <span class="skel-bar skel-title-2"></span>
+                  </h3>
+                  <p class="draft-author" id="draft-author">
+                    <span class="skel-bar skel-author"></span>
+                  </p>
+                </div>
+
+                <!-- Animated fine-liner pen sketching box -->
+                <div class="draft-sketch-stage" id="draft-sketch-stage">
+                  <svg class="sketch-anim-svg" viewBox="0 0 180 140" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <!-- Minimal xkcd-style landscape / idea lines drawn sequentially -->
+                    <path class="draw-stroke stroke-1" d="M24 106 C52 104, 128 104, 156 106" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+                    <circle class="draw-stroke stroke-2" cx="68" cy="54" r="11" stroke="#111111" stroke-width="2"/>
+                    <path class="draw-stroke stroke-3" d="M68 65 L67 89 M67 74 L54 83 M67 74 L84 68 M67 89 L58 105 M67 89 L76 105" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path class="draw-stroke stroke-4" d="M98 76 C98 54, 134 54, 134 76 C134 86, 124 91, 124 98 L108 98 C108 91, 98 86, 98 76 Z" stroke="#111111" stroke-width="2" stroke-linejoin="round"/>
+                    <path class="draw-stroke stroke-5" d="M116 39 V46 M92 50 L97 55 M140 50 L135 55 M110 104 H122" stroke="#111111" stroke-width="1.8" stroke-linecap="round"/>
+                    <!-- Moving nib indicator -->
+                    <g class="pen-nib">
+                      <path d="M0 0 L8 -14 L13 -9 L0 0 Z" fill="#111111"/>
+                      <path d="M8 -14 L18 -24" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+                    </g>
+                  </svg>
+                  <p class="sketch-status-label" id="draft-sketch-caption">Preparing press…</p>
+                </div>
+
+                <div class="draft-footer">
+                  <div class="draft-footer-rule-row">
+                    <span class="draft-rule-line"></span>
+                    <span class="draft-badge" id="draft-badge">EDITION</span>
+                  </div>
+                  <p class="draft-domain" id="draft-domain">send-to-kindle</p>
+                </div>
+              </div>
+
+              <!-- Layer B: Actual rendered 3:4 cover image (snaps in with E-Ink refresh!) -->
+              <img id="live-cover-img" class="live-cover-img" alt="Generated Kindle cover" hidden />
+            </div>
+          </div>
+
+          <!-- Right Column: Live Press Checklist -->
+          <div class="live-status-col">
+            <div class="live-status-head">
+              <p class="eyebrow" id="live-stage-eyebrow">IN THE PRESS</p>
+              <span class="elapsed-timer" id="live-elapsed">0.0s</span>
+            </div>
+            <h2 class="live-headline" id="live-headline">Sending to your Kindle…</h2>
+            <p class="live-idea" id="live-sketch-idea" hidden></p>
+
+            <ol class="stage-steps" id="stage-steps">
+              <li class="stage-step" data-step="ingesting">
+                <span class="step-num">01</span>
+                <div class="step-body">
+                  <span class="step-title">Fetch &amp; Extract</span>
+                  <span class="step-detail" data-step-detail="ingesting">Reading article content</span>
+                </div>
+                <span class="step-indicator" aria-hidden="true"></span>
+              </li>
+              <li class="stage-step" data-step="formatting">
+                <span class="step-num">02</span>
+                <div class="step-body">
+                  <span class="step-title">Format for Kindle</span>
+                  <span class="step-detail" data-step-detail="formatting">Editorial Markdown &amp; typography</span>
+                </div>
+                <span class="step-indicator" aria-hidden="true"></span>
+              </li>
+              <li class="stage-step" data-step="sketching">
+                <span class="step-num">03</span>
+                <div class="step-body">
+                  <span class="step-title">Illustrate Cover</span>
+                  <span class="step-detail" data-step-detail="sketching">Hand-drawn xkcd-style 3:4 cover</span>
+                </div>
+                <span class="step-indicator" aria-hidden="true"></span>
+              </li>
+              <li class="stage-step" data-step="delivering">
+                <span class="step-num">04</span>
+                <div class="step-body">
+                  <span class="step-title">Bind EPUB &amp; Deliver</span>
+                  <span class="step-detail" data-step-detail="delivering">Sending to your Kindle inbox</span>
+                </div>
+                <span class="step-indicator" aria-hidden="true"></span>
+              </li>
+            </ol>
+
+            <div class="live-done-bar" id="live-done-bar" hidden>
+              <span class="delivered-stamp" id="live-done-msg">Delivered to Kindle</span>
+              <button type="button" class="text-btn" id="dismiss-stage-btn">Dismiss</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sent Archive Collection -->
+      <section class="archive-section" aria-label="Sent to Kindle Collection">
+        <div class="archive-header">
+          <div>
+            <p class="eyebrow">THE COLLECTION</p>
+            <h2 class="section-heading">
+              Sent to Kindle <span class="count-tag" id="archive-count"></span>
+            </h2>
+          </div>
+
+          <div class="archive-controls">
+            <input
+              type="search"
+              id="archive-search"
+              class="search-input"
+              placeholder="Filter title or author…"
+              aria-label="Filter collection"
+            />
+          </div>
+        </div>
+
+        <div class="category-bar" id="category-bar" role="tablist" aria-label="Filter by category">
+          <button type="button" class="cat-pill active" data-category="ALL">All</button>
+          <button type="button" class="cat-pill" data-category="ESSAY">Essay</button>
+          <button type="button" class="cat-pill" data-category="GUIDE">Guide</button>
+          <button type="button" class="cat-pill" data-category="ARTICLE">Article</button>
+          <button type="button" class="cat-pill" data-category="THREAD">Thread</button>
+          <button type="button" class="cat-pill" data-category="NOTES">Notes</button>
+        </div>
+
+        <div class="archive-grid" id="archive-grid"></div>
+
+        <div class="empty-state" id="archive-empty" hidden>
+          <svg width="72" height="54" viewBox="0 0 88 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M12 49C22 44 34 44 44 50C54 44 66 44 76 49V19C66 14 54 14 44 20C34 14 22 14 12 19V49Z" stroke="#111111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M44 20V50" stroke="#111111" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <p class="empty-title" id="archive-empty-title">Your reading shelf is empty.</p>
+          <p class="empty-sub" id="archive-empty-sub">Paste any link, X article, text, or screenshot above to print your first Kindle edition.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- E-Ink Book Detail Modal -->
+  <div class="modal-backdrop" id="detail-modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-sheet">
+      <button type="button" class="modal-close" id="modal-close-btn" aria-label="Close">×</button>
+      <div class="modal-grid">
+        <div class="modal-cover-col">
+          <div class="cover-frame-34 modal-cover-frame" id="modal-cover-box"></div>
+        </div>
+        <div class="modal-info-col">
+          <p class="eyebrow" id="modal-eyebrow"></p>
+          <h2 class="modal-title" id="modal-title"></h2>
+          <p class="modal-author" id="modal-author"></p>
+
+          <dl class="modal-meta">
+            <div>
+              <dt>Sent</dt>
+              <dd id="modal-date"></dd>
+            </div>
+            <div>
+              <dt>Source</dt>
+              <dd id="modal-source"></dd>
+            </div>
+            <div>
+              <dt>Delivered to</dt>
+              <dd id="modal-email"></dd>
+            </div>
+          </dl>
+
+          <blockquote class="modal-sketch-note" id="modal-sketch-note" hidden></blockquote>
+
+          <div class="modal-actions">
+            <a class="ink-btn secondary-btn" id="modal-open-link" target="_blank" rel="noopener noreferrer" hidden>Open Original ↗</a>
+            <button type="button" class="ink-btn" id="modal-resend-btn" hidden>Re-send to Kindle</button>
+          </div>
+
+          <div class="modal-danger-row">
+            <button type="button" class="text-btn danger-link" id="modal-delete-btn">Remove from Archive</button>
+            <span class="micro-note">Removes from this shelf only — copies on your Kindle remain untouched.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
