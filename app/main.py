@@ -22,6 +22,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 
 from app.config import Settings, get_settings
+from app.cover_builder import generate_cover, normalize_cover_mode
 from app.epub_builder import build_epub
 from app.ingest import IngestionError, ingest_content
 from app.llm import LLMError, get_llm_provider
@@ -38,7 +39,7 @@ app = FastAPI(
     version="1.0.0",
     description=(
         "Convert URLs, X/Twitter threads, raw text, or images into Kindle-friendly "
-        "EPUBs using multimodal LLMs and email them directly to your Kindle."
+        "EPUBs with black-and-white xkcd-inspired covers and email them directly to your Kindle."
     ),
 )
 
@@ -71,8 +72,9 @@ async def run_pipeline(
     image_filename: str | None = None,
     title_hint: str | None = None,
     kindle_email: str | None = None,
+    cover_mode: str | None = None,
 ) -> dict[str, Any]:
-    """Execute the full ingest -> LLM -> EPUB -> email pipeline."""
+    """Execute the full ingest -> LLM -> cover -> EPUB -> email pipeline."""
     ingested = await ingest_content(
         settings,
         url=url,
@@ -86,6 +88,14 @@ async def run_pipeline(
     provider = get_llm_provider(settings)
     doc = await provider.format_for_kindle(ingested)
 
+    cover_bytes = await generate_cover(
+        doc,
+        settings,
+        source_url=ingested.source_url,
+        source_type=ingested.source_type,
+        cover_mode=cover_mode,
+    )
+
     epub_path: Path | None = None
     target_email = (kindle_email or settings.kindle_email).strip()
     try:
@@ -93,6 +103,7 @@ async def run_pipeline(
             build_epub,
             doc,
             source_url=ingested.source_url,
+            cover_bytes=cover_bytes,
         )
         await asyncio.to_thread(
             send_epub_to_kindle,
@@ -111,6 +122,8 @@ async def run_pipeline(
         "status": "sent",
         "title": doc.title,
         "author": doc.author,
+        "category": doc.category,
+        "cover_embedded": cover_bytes is not None,
         "source_type": ingested.source_type,
         "extraction_method": ingested.extraction_method,
         "kindle_email": target_email,
@@ -127,6 +140,7 @@ async def _run_pipeline_background(
     image_filename: str | None = None,
     title_hint: str | None = None,
     kindle_email: str | None = None,
+    cover_mode: str | None = None,
 ) -> None:
     """Wrapper for BackgroundTasks execution that logs outcomes without crashing worker."""
     try:
@@ -139,6 +153,7 @@ async def _run_pipeline_background(
             image_filename=image_filename,
             title_hint=title_hint,
             kindle_email=kindle_email,
+            cover_mode=cover_mode,
         )
         logger.info("Background send completed: %s", result)
     except Exception:
@@ -152,6 +167,7 @@ async def health(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
         "status": "ok",
         "llm_provider": settings.llm_provider,
         "sync_mode": settings.sync_mode,
+        "generate_covers": settings.generate_covers,
     }
 
 
@@ -163,6 +179,7 @@ async def send_to_kindle(
     image: UploadFile | None = File(default=None),
     title: str | None = Form(default=None),
     kindle_email: str | None = Form(default=None),
+    cover: str | None = Form(default=None),
     settings: Settings = Depends(get_settings),
 ) -> JSONResponse:
     """Ingest a URL, raw text, or image, build a Kindle EPUB, and email it to Kindle."""
@@ -182,6 +199,14 @@ async def send_to_kindle(
     clean_title = title.strip() if title and title.strip() else None
     clean_kindle_email = kindle_email.strip() if kindle_email and kindle_email.strip() else None
 
+    try:
+        clean_cover_mode = normalize_cover_mode(cover)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
     if not any([clean_url, clean_text, image_bytes]):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -199,6 +224,7 @@ async def send_to_kindle(
             image_filename=image_filename,
             title_hint=clean_title,
             kindle_email=clean_kindle_email,
+            cover_mode=clean_cover_mode,
         )
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
@@ -218,6 +244,7 @@ async def send_to_kindle(
             image_filename=image_filename,
             title_hint=clean_title,
             kindle_email=clean_kindle_email,
+            cover_mode=clean_cover_mode,
         )
     except IngestionError as exc:
         raise HTTPException(

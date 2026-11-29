@@ -25,10 +25,17 @@ app/llm.py (Swappable via LLM_PROVIDER)
    ├── google-genai (default: gemini-3.5-flash-lite, structured JSON, no deprecated temperature)
    ├── litert_lm    (on-device .litertlm bundle or `litert-lm serve`)
    └── openai       (OpenAI structured outputs + vision)
-   │  -> { title, author, markdown_body }
+   │  -> { title, author, category, cover_sketch_idea, markdown_body }
+   ▼
+app/cover_builder.py (2-Layer "Anti-Slop" Cover @ 1600x2560, pure #FFFFFF)
+   ├── Layer 1 (AI, optional): google-genai (`COVER_IMAGE_MODEL=gemini-nano-banana-2.1`)
+   │      draws ONLY a wordless xkcd-style black fine-liner spot sketch -> high-contrast ink post-process
+   └── Layer 2 (Pillow): deterministic eyebrow, serif title, italic author, footer rule, monochrome source mark
+       (gracefully falls back to typography-only if GENERATE_COVERS=false or image gen fails)
+   │
    ▼
 app/epub_builder.py
-   └── markdown (fenced_code, tables, smarty) + ebooklib + Kindle-friendly CSS (no pandoc)
+   └── markdown (fenced_code, tables, smarty) + ebooklib + Kindle-friendly CSS + embedded cover.jpg (no pandoc)
    │
    ▼
 app/mailer.py
@@ -40,16 +47,17 @@ app/mailer.py
 
 ```text
 app/
-├── main.py          # FastAPI app: GET /health, POST /send, X-API-Key auth, SYNC_MODE
-├── config.py        # Pydantic Settings loaded from environment / .env
-├── ingest.py        # Jina Reader + Playwright fallback + X cookie loader + text/image ingest
-├── llm.py           # Swappable google-genai, litert_lm, and openai providers
-├── epub_builder.py  # Pure-Python Markdown -> EPUB with Kindle-friendly CSS (no pandoc)
-└── mailer.py        # SMTP TLS (:587) delivery to Kindle + guaranteed temp file cleanup
+├── main.py           # FastAPI app: GET /health, POST /send, X-API-Key auth, SYNC_MODE
+├── config.py         # Pydantic Settings loaded from environment / .env
+├── ingest.py         # Jina Reader + Playwright fallback + X cookie loader + text/image ingest
+├── llm.py            # Swappable google-genai, litert_lm, and openai providers
+├── cover_builder.py  # 2-layer black-and-white xkcd-inspired 1600x2560 Pillow cover generator
+├── epub_builder.py   # Pure-Python Markdown -> EPUB with Kindle CSS & cover.jpg (no pandoc)
+└── mailer.py         # SMTP TLS (:587) delivery to Kindle + guaranteed temp file cleanup
 scripts/
 └── save_x_cookies.py  # Local headed Chromium helper to capture X cookies & X_COOKIES_B64
 tests/                 # Pytest unit & integration test suite
-Dockerfile             # Playwright-ready container binding ${PORT:-8000}
+Dockerfile             # Playwright-ready container with Liberation/DejaVu fonts binding ${PORT:-8000}
 .env.example           # Environment variable template
 requirements.txt       # Runtime dependencies
 requirements-dev.txt   # Test dependencies (pytest, pytest-asyncio)
@@ -71,28 +79,36 @@ curl https://<your-cloud-run-url>/health
 {
   "status": "ok",
   "llm_provider": "google-genai",
-  "sync_mode": true
+  "sync_mode": true,
+  "generate_covers": true
 }
 ```
 
 ### `POST /send`
 
-Requires header `X-API-Key: <API_KEY>` and multipart form data with at least one of `url`, `text`, or `image` (optional `title` hint and `kindle_email` override are also supported).
+Requires header `X-API-Key: <API_KEY>` and multipart form data with at least one of `url`, `text`, or `image`.
+
+Optional form fields:
+- `title`: optional title hint.
+- `kindle_email`: optional per-request Kindle email override.
+- `cover`: `"ai"` (default when `GENERATE_COVERS=true`), `"minimal"` (typography-only cover, skips AI sketch), or `"none"` (omit cover).
 
 **Send a URL:**
 
 ```bash
 curl -X POST https://<your-cloud-run-url>/send \
   -H "X-API-Key: $API_KEY" \
-  -F "url=https://example.com/long-essay"
+  -F "url=https://example.com/long-essay" \
+  -F "cover=ai"
 ```
 
-**Send raw text:**
+**Send raw text (typography-only minimal cover):**
 
 ```bash
 curl -X POST https://<your-cloud-run-url>/send \
   -H "X-API-Key: $API_KEY" \
   -F "title=Meeting Notes" \
+  -F "cover=minimal" \
   -F "text=Paste any notes, essay draft, or excerpt here..."
 ```
 
@@ -106,6 +122,16 @@ curl -X POST https://<your-cloud-run-url>/send \
 
 - When `SYNC_MODE=true` (default for Cloud Run): returns `200 OK` after the EPUB has been emailed.
 - When `SYNC_MODE=false`: returns `202 Accepted` immediately and processes via FastAPI `BackgroundTasks`.
+
+---
+
+## Kindle EPUB Cover Generator (2-Layer "Anti-Slop" Design)
+
+Every generated EPUB includes a crisp **1600×2560** pure `#FFFFFF` cover embedded via `book.set_cover("cover.jpg", ...)` so Amazon Send-to-Kindle displays it sharply in your Kindle Library and lock screen:
+
+1. **Layer 1 (AI Spot Sketch — optional):** Using `google-genai` (`COVER_IMAGE_MODEL=gemini-nano-banana-2.1`), the model generates **only** a wordless, minimalist xkcd-style black fine-liner ink sketch based on the LLM's concrete `cover_sketch_idea`. Pillow then post-processes the sketch to pure `#000000` ink on pure `#FFFFFF` white for crisp E-Ink rendering.
+2. **Layer 2 (Deterministic Pillow Typography & Badges):** Pillow draws all text and UI elements cleanly — uppercase `{CATEGORY} · {N} MIN READ` eyebrow, auto-wrapped editorial serif title (max 4 lines), italic serif author, centered ~960×960 spot sketch, crisp horizontal footer rule stopping left of the bottom-right logo, bottom-left domain/source label, and a 4×-supersampled monochrome source mark (`X ARTICLE`, `SUBSTACK`, `GITHUB`, `MEDIUM`, `HACKER NEWS`, `REDDIT`, `SCREENSHOT`, `WEB`).
+3. **Graceful Fallback:** If `GENERATE_COVERS=false`, `cover=minimal`, or image generation fails, the service silently falls back to the typography-only cover and never blocks Kindle delivery.
 
 ---
 
@@ -217,7 +243,7 @@ gcloud run deploy send-to-kindle \
   --concurrency 4 \
   --min-instances 0 \
   --max-instances 3 \
-  --set-env-vars "SYNC_MODE=true,LLM_PROVIDER=google-genai,GEMINI_MODEL=gemini-3.5-flash-lite,SMTP_HOST=smtp.gmail.com,SMTP_PORT=587,SMTP_USERNAME=your.email@gmail.com,SENDER_EMAIL=your.email@gmail.com,KINDLE_EMAIL=hridayc_KDCMPX@kindle.com" \
+  --set-env-vars "SYNC_MODE=true,LLM_PROVIDER=google-genai,GEMINI_MODEL=gemini-3.5-flash-lite,GENERATE_COVERS=true,COVER_IMAGE_MODEL=gemini-nano-banana-2.1,SMTP_HOST=smtp.gmail.com,SMTP_PORT=587,SMTP_USERNAME=your.email@gmail.com,SENDER_EMAIL=your.email@gmail.com,KINDLE_EMAIL=hridayc_KDCMPX@kindle.com" \
   --set-secrets "API_KEY=stk-api-key:latest,GEMINI_API_KEY=stk-gemini-key:latest,SMTP_PASSWORD=stk-smtp-password:latest,X_COOKIES_B64=stk-x-cookies-b64:latest"
 ```
 

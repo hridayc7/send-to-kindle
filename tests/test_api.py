@@ -25,6 +25,7 @@ def test_health_endpoint(base_settings: Settings):
             "status": "ok",
             "llm_provider": "google-genai",
             "sync_mode": True,
+            "generate_covers": True,
         }
     finally:
         app.dependency_overrides.clear()
@@ -60,10 +61,15 @@ def test_send_rejects_empty_payload(base_settings: Settings):
 
 
 def test_send_sync_mode_end_to_end_url(base_settings: Settings):
-    """End-to-end test in SYNC_MODE=true: Jina -> LLM -> real EPUB -> mocked SMTP."""
+    """End-to-end test in SYNC_MODE=true: Jina -> LLM -> Cover -> real EPUB -> mocked SMTP."""
+    import io
+    import zipfile
+
     fake_doc = KindleDocument(
         title="Cloud Run Deep Dive",
         author="Cloud Architect",
+        category="GUIDE",
+        cover_sketch_idea="A stick figure launching tiny paper airplanes from a cloud.",
         markdown_body="## Intro\n\nCloud Run scales cleanly.\n\n```python\nprint('hi')\n```",
     )
     fake_provider = MagicMock()
@@ -81,6 +87,7 @@ def test_send_sync_mode_end_to_end_url(base_settings: Settings):
         with (
             patch("app.ingest.fetch_via_jina", new=AsyncMock(return_value=long_jina_text)),
             patch("app.main.get_llm_provider", return_value=fake_provider),
+            patch("app.cover_builder.generate_sketch_bytes", new=AsyncMock(return_value=None)),
             patch("app.mailer.smtplib.SMTP", return_value=mock_smtp_cm),
         ):
             resp = client.post(
@@ -94,6 +101,8 @@ def test_send_sync_mode_end_to_end_url(base_settings: Settings):
         assert body["status"] == "sent"
         assert body["title"] == "Cloud Run Deep Dive"
         assert body["author"] == "Cloud Architect"
+        assert body["category"] == "GUIDE"
+        assert body["cover_embedded"] is True
         assert body["extraction_method"] == "jina_reader"
         assert body["kindle_email"] == "hridayc_KDCMPX@kindle.com"
 
@@ -102,8 +111,10 @@ def test_send_sync_mode_end_to_end_url(base_settings: Settings):
         attachments = list(sent_msg.iter_attachments())
         assert len(attachments) == 1
         assert attachments[0].get_filename() == "Cloud_Run_Deep_Dive.epub"
-        # Valid ZIP signature ("PK\x03\x04") inside real generated EPUB
-        assert attachments[0].get_payload(decode=True).startswith(b"PK\x03\x04")
+        epub_bytes = attachments[0].get_payload(decode=True)
+        assert epub_bytes.startswith(b"PK\x03\x04")
+        with zipfile.ZipFile(io.BytesIO(epub_bytes)) as zf:
+            assert "EPUB/cover.jpg" in zf.namelist()
     finally:
         app.dependency_overrides.clear()
 
@@ -112,6 +123,7 @@ def test_send_sync_mode_multimodal_image(base_settings: Settings):
     fake_doc = KindleDocument(
         title="Book Page Scan",
         author="Unknown",
+        category="NOTES",
         markdown_body="Transcribed book page text.",
     )
     fake_provider = MagicMock()
@@ -121,6 +133,7 @@ def test_send_sync_mode_multimodal_image(base_settings: Settings):
     try:
         with (
             patch("app.main.get_llm_provider", return_value=fake_provider),
+            patch("app.cover_builder.generate_sketch_bytes", new=AsyncMock(return_value=None)),
             patch("app.main.send_epub_to_kindle") as mock_send,
         ):
             resp = client.post(
@@ -134,11 +147,45 @@ def test_send_sync_mode_multimodal_image(base_settings: Settings):
         assert data["source_type"] == "image"
         assert data["extraction_method"] == "image_bytes"
         assert data["title"] == "Book Page Scan"
+        assert data["cover_embedded"] is True
         mock_send.assert_called_once()
         # Verify the provider received raw image bytes
         ingested_arg = fake_provider.format_for_kindle.await_args.args[0]
         assert ingested_arg.image_bytes == b"\x89PNG\r\n\x1a\nfake-image-bytes"
         assert ingested_arg.image_mime_type == "image/png"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_send_cover_none_and_invalid_cover_mode(base_settings: Settings):
+    fake_doc = KindleDocument(
+        title="No Cover Doc",
+        author="Author",
+        markdown_body="Body text.",
+    )
+    fake_provider = MagicMock()
+    fake_provider.format_for_kindle = AsyncMock(return_value=fake_doc)
+
+    client = _client_with_settings(base_settings)
+    try:
+        with (
+            patch("app.main.get_llm_provider", return_value=fake_provider),
+            patch("app.main.send_epub_to_kindle"),
+        ):
+            resp_none = client.post(
+                "/send",
+                headers={"X-API-Key": base_settings.api_key},
+                data={"text": "Hello", "cover": "none"},
+            )
+            assert resp_none.status_code == 200
+            assert resp_none.json()["cover_embedded"] is False
+
+        resp_invalid = client.post(
+            "/send",
+            headers={"X-API-Key": base_settings.api_key},
+            data={"text": "Hello", "cover": "rainbow"},
+        )
+        assert resp_invalid.status_code == 400
     finally:
         app.dependency_overrides.clear()
 
@@ -153,13 +200,14 @@ def test_send_async_background_mode_returns_202(base_settings: Settings):
             resp = client.post(
                 "/send",
                 headers={"X-API-Key": async_settings.api_key},
-                data={"text": "Send this asynchronously."},
+                data={"text": "Send this asynchronously.", "cover": "minimal"},
             )
 
         assert resp.status_code == 202
         assert resp.json()["status"] == "accepted"
         mock_pipeline.assert_awaited_once()
         assert mock_pipeline.await_args.kwargs["text"] == "Send this asynchronously."
+        assert mock_pipeline.await_args.kwargs["cover_mode"] == "minimal"
     finally:
         app.dependency_overrides.clear()
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.config import Settings
 from app.ingest import IngestedContent
@@ -38,6 +38,8 @@ Guidelines:
 6. Return strictly valid JSON with keys:
    - "title": Concise, accurate document title.
    - "author": Author name, handle, publication, or "Unknown" if unavailable.
+   - "category": Short uppercase 1-word (or 2-word max) tag classifying the piece, such as "ESSAY", "ARTICLE", "THREAD", "GUIDE", or "NOTES".
+   - "cover_sketch_idea": One concrete, clever sentence describing a witty xkcd-style visual metaphor for a wordless pen-and-ink spot illustration capturing the core idea of the piece (e.g., "A stick figure balancing an enormous stack of teacups labeled nothing on a tiny unicycle" — except NEVER include any words, letters, labels, numbers, glowing brains, futuristic robots, holograms, or generic AI clichés).
    - "markdown_body": The complete formatted Markdown body.
 """
 
@@ -50,7 +52,7 @@ class LLMError(RuntimeError):
 
 
 class KindleDocument(BaseModel):
-    """Structured JSON output produced by the LLM for EPUB generation."""
+    """Structured JSON output produced by the LLM for EPUB and cover generation."""
 
     title: str = Field(..., min_length=1, description="Concise document title.")
     author: str = Field(
@@ -58,11 +60,30 @@ class KindleDocument(BaseModel):
         min_length=1,
         description="Document author, handle, publication, or 'Unknown'.",
     )
+    category: str = Field(
+        default="ARTICLE",
+        description="Short uppercase tag like ESSAY, ARTICLE, THREAD, GUIDE, or NOTES.",
+    )
+    cover_sketch_idea: str = Field(
+        default="",
+        description=(
+            "One-sentence clever, concrete xkcd-style visual metaphor for a wordless "
+            "ink sketch (no text, no generic glowing brains or robots)."
+        ),
+    )
     markdown_body: str = Field(
         ...,
         min_length=1,
         description="Clean Markdown body formatted for Kindle.",
     )
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _normalize_category(cls, value: Any) -> str:
+        if not isinstance(value, str) or not value.strip():
+            return "ARTICLE"
+        cleaned = re.sub(r"[^A-Za-z0-9\s-]", "", value).strip().upper()
+        return cleaned[:24] or "ARTICLE"
 
 
 def build_user_prompt(content: IngestedContent) -> str:
@@ -73,15 +94,16 @@ def build_user_prompt(content: IngestedContent) -> str:
     if content.source_url:
         parts.append(f"Source URL: {content.source_url}")
 
+    schema_fields = "title, author, category, cover_sketch_idea, markdown_body"
     if content.source_type == "image":
         parts.append(
             "Transcribe and format the attached image into a clean, Kindle-ready Markdown "
-            "document. Return JSON matching the schema with fields: title, author, markdown_body."
+            f"document. Return JSON matching the schema with fields: {schema_fields}."
         )
     else:
         parts.append(
             "Convert the following content into a clean, Kindle-ready Markdown document. "
-            "Return JSON matching the schema with fields: title, author, markdown_body.\n\n"
+            f"Return JSON matching the schema with fields: {schema_fields}.\n\n"
             f"--- BEGIN CONTENT ---\n{content.text or ''}\n--- END CONTENT ---"
         )
     return "\n\n".join(parts)
@@ -304,7 +326,7 @@ class LiteRTLMProvider(BaseLLMProvider):
         full_prompt = (
             f"{SYSTEM_PROMPT}\n\n"
             f"{build_user_prompt(content)}\n\n"
-            "Respond ONLY with valid JSON containing keys: title, author, markdown_body."
+            "Respond ONLY with valid JSON containing keys: title, author, category, cover_sketch_idea, markdown_body."
         )
 
         engine_kwargs: dict[str, Any] = {}
@@ -365,7 +387,7 @@ class LiteRTLMProvider(BaseLLMProvider):
         endpoint = f"{self.base_url.rstrip('/')}/v1/chat/completions"
         prompt_text = (
             f"{build_user_prompt(content)}\n\n"
-            "Respond ONLY with valid JSON containing keys: title, author, markdown_body."
+            "Respond ONLY with valid JSON containing keys: title, author, category, cover_sketch_idea, markdown_body."
         )
 
         if content.source_type == "image":

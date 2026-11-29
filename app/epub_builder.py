@@ -177,6 +177,7 @@ def build_epub(
     *,
     output_dir: Path | None = None,
     source_url: str | None = None,
+    cover_bytes: bytes | None = None,
     language: str = "en",
 ) -> Path:
     """Generate a Kindle-friendly EPUB file from a structured KindleDocument.
@@ -184,6 +185,8 @@ def build_epub(
     Returns the Path to the written .epub file. If ``output_dir`` is omitted,
     a dedicated temporary directory is created (prefixed ``stk_epub_``) so
     callers can safely delete the file and its temp directory after emailing.
+    If ``cover_bytes`` is supplied, it is embedded via ``book.set_cover`` so
+    Amazon Send-to-Kindle displays it in the Kindle Library and lock screen.
     """
     target_dir = Path(output_dir) if output_dir is not None else Path(
         tempfile.mkdtemp(prefix="stk_epub_")
@@ -215,6 +218,9 @@ def build_epub(
     book.set_language(language)
     book.add_author(doc.author or "Unknown")
 
+    if cover_bytes:
+        book.set_cover("cover.jpg", cover_bytes)
+
     css_item = epub.EpubItem(
         uid="style_kindle",
         file_name="style/kindle.css",
@@ -239,8 +245,8 @@ def build_epub(
     nav.add_item(css_item)
     book.add_item(nav)
 
-    # Start directly on the article chapter for a cleaner Kindle reading experience.
-    book.spine = [chapter]
+    # Start directly on the article chapter (cover page is linear="no" when embedded).
+    book.spine = ["cover", chapter] if cover_bytes else [chapter]
 
     epub.write_epub(str(epub_path), book)
     return epub_path

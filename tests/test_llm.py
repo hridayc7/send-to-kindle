@@ -45,12 +45,16 @@ def test_parse_kindle_document_handles_thinking_and_fences():
     raw = (
         "<think>Thinking about formatting...</think>\n"
         "```json\n"
-        '{"title": "Clean Essay", "author": "Ada Lovelace", "markdown_body": "## Intro\\n\\nHello!"}\n'
+        '{"title": "Clean Essay", "author": "Ada Lovelace", "category": "essay", '
+        '"cover_sketch_idea": "A stick figure threading punch cards through a tiny music box.", '
+        '"markdown_body": "## Intro\\n\\nHello!"}\n'
         "```"
     )
     doc = parse_kindle_document(raw)
     assert doc.title == "Clean Essay"
     assert doc.author == "Ada Lovelace"
+    assert doc.category == "ESSAY"
+    assert "music box" in doc.cover_sketch_idea
     assert "## Intro" in doc.markdown_body
 
 

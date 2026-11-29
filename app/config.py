@@ -44,6 +44,17 @@ class Settings(BaseSettings):
         default="gemini-3.5-flash-lite",
         description="Gemini model identifier for google-genai.",
     )
+    generate_covers: bool = Field(
+        default=True,
+        description=(
+            "Generate AI xkcd-style spot illustrations on Kindle EPUB covers when True. "
+            "When False (or if image generation fails), falls back to typography-only covers."
+        ),
+    )
+    cover_image_model: str = Field(
+        default="gemini-nano-banana-2.1",
+        description="Google Gen AI image model used for wordless xkcd-style cover sketches.",
+    )
 
     openai_api_key: str = Field(default="", description="OpenAI API key.")
     openai_model: str = Field(default="gpt-4o-mini", description="OpenAI chat model.")

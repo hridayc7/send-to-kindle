@@ -84,3 +84,39 @@ def test_build_epub_creates_valid_kindle_archive(tmp_path: Path):
         opf = zf.read("EPUB/content.opf").decode("utf-8")
         assert "Systems Design &amp; Notes" in opf
         assert "Grace Hopper" in opf
+
+
+def test_build_epub_embeds_cover_jpeg(tmp_path: Path):
+    import io
+    from PIL import Image
+    from app.cover_builder import render_cover_jpeg
+
+    doc = KindleDocument(
+        title="The Art of Simplicity",
+        author="Ada Lovelace",
+        category="ESSAY",
+        cover_sketch_idea="A tiny paper boat sailing across an open notebook.",
+        markdown_body="## Elegance\n\nSimple systems scale.",
+    )
+    cover_bytes = render_cover_jpeg(doc, source_url="https://paulgraham.com/simplicity.html")
+    epub_path = build_epub(
+        doc,
+        output_dir=tmp_path,
+        source_url="https://paulgraham.com/simplicity.html",
+        cover_bytes=cover_bytes,
+    )
+
+    with zipfile.ZipFile(epub_path, "r") as zf:
+        names = set(zf.namelist())
+        assert "EPUB/cover.jpg" in names
+        assert "EPUB/cover.xhtml" in names
+
+        embedded_bytes = zf.read("EPUB/cover.jpg")
+        assert embedded_bytes == cover_bytes
+        with Image.open(io.BytesIO(embedded_bytes)) as img:
+            assert img.size == (1600, 2560)
+
+        opf = zf.read("EPUB/content.opf").decode("utf-8")
+        assert 'href="cover.jpg"' in opf
+        assert 'properties="cover-image"' in opf
+        assert 'name="cover"' in opf

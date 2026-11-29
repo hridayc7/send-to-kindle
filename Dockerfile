@@ -5,13 +5,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     SYNC_MODE=true \
+    GENERATE_COVERS=true \
     PORT=8000
 
 WORKDIR /app
 
-# Install Python dependencies first for better layer caching
+# Install crisp serif/sans fonts for Pillow EPUB covers plus Python & Playwright Chromium deps
 COPY requirements.txt ./
-RUN pip install --upgrade pip \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core \
+    && pip install --upgrade pip \
     && pip install -r requirements.txt \
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
