@@ -323,12 +323,156 @@ async def fetch_with_playwright(url: str, settings: Settings) -> tuple[str, str 
             await browser.close()
 
 
+_X_STATUS_RE = re.compile(
+    r"/(?:(?P<user>[A-Za-z0-9_]+)/)?(?:web/)?(?:status|statuses|article)/(?P<status_id>\d+)",
+    re.IGNORECASE,
+)
+
+
+def _format_fxtwitter_article(article: dict[str, Any]) -> str:
+    """Convert an fxtwitter X Article payload (Draft.js blocks) into clean Markdown."""
+    blocks = (article.get("content") or {}).get("blocks") or []
+    lines: list[str] = []
+    ordered_index = 0
+
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        btype = str(block.get("type") or "unstyled")
+        text = str(block.get("text") or "").strip()
+        if not text:
+            ordered_index = 0
+            continue
+
+        if btype == "ordered-list-item":
+            ordered_index += 1
+            lines.append(f"{ordered_index}. {text}")
+            continue
+
+        ordered_index = 0
+        if btype == "header-one":
+            lines.append(f"# {text}")
+        elif btype == "header-two":
+            lines.append(f"## {text}")
+        elif btype == "header-three":
+            lines.append(f"### {text}")
+        elif btype == "blockquote":
+            lines.append(f"> {text}")
+        elif btype == "unordered-list-item":
+            lines.append(f"- {text}")
+        elif btype == "code-block":
+            lines.append(f"```\n{text}\n```")
+        else:
+            lines.append(text)
+
+    if lines:
+        return "\n\n".join(lines).strip()
+    return str(article.get("preview_text") or "").strip()
+
+
+async def fetch_via_fxtwitter(url: str, settings: Settings) -> tuple[str, str | None]:
+    """Fetch an X/Twitter post or X Article via the public FixTweet API (no cookies required)."""
+    parsed = urlparse(url)
+    match = _X_STATUS_RE.search(parsed.path or "")
+    if not match:
+        raise IngestionError(f"Could not extract X/Twitter status ID from {url}")
+
+    user = match.group("user") or "i"
+    status_id = match.group("status_id")
+    api_url = f"https://api.fxtwitter.com/{user}/status/{status_id}"
+
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": DEFAULT_USER_AGENT,
+    }
+    async with httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=settings.http_timeout_seconds,
+    ) as client:
+        response = await client.get(api_url, headers=headers)
+        response.raise_for_status()
+        payload = response.json()
+
+    tweet = payload.get("tweet")
+    if not isinstance(tweet, dict):
+        raise IngestionError(f"FixTweet API returned no tweet payload for {url}")
+
+    author_obj = tweet.get("author") or {}
+    author_name = str(author_obj.get("name") or "").strip()
+    screen_name = str(author_obj.get("screen_name") or "").strip()
+    author_label = f"{author_name} (@{screen_name})" if author_name and screen_name else (author_name or screen_name)
+    created_at = str(tweet.get("created_at") or "").strip()
+
+    parts: list[str] = []
+    title_hint: str | None = None
+
+    if author_label:
+        parts.append(f"Author: {author_label}")
+    if created_at:
+        parts.append(f"Published: {created_at}")
+
+    article = tweet.get("article")
+    if isinstance(article, dict) and article:
+        art_title = str(article.get("title") or "").strip()
+        if art_title:
+            title_hint = art_title
+            parts.append(f"Title: {art_title}")
+        art_body = _format_fxtwitter_article(article)
+        if art_body:
+            parts.append(art_body)
+
+    tweet_text = str(tweet.get("text") or "").strip()
+    if tweet_text:
+        parts.append(tweet_text)
+
+    quote = tweet.get("quote")
+    if isinstance(quote, dict) and quote:
+        q_author = (quote.get("author") or {}).get("screen_name") or ""
+        q_text = str(quote.get("text") or "").strip()
+        q_article = quote.get("article")
+        if isinstance(q_article, dict) and q_article:
+            q_art_title = str(q_article.get("title") or "").strip()
+            q_art_body = _format_fxtwitter_article(q_article)
+            if q_art_body:
+                parts.append(f"--- Quoted Article (@{q_author}): {q_art_title} ---\n\n{q_art_body}")
+        elif q_text:
+            parts.append(f"--- Quoted Post (@{q_author}) ---\n\n{q_text}")
+
+    # Require substantive body beyond metadata lines
+    body_only = "\n\n".join(
+        p for p in parts if not p.startswith(("Author:", "Published:", "Title:"))
+    ).strip()
+    if not body_only:
+        raise IngestionError(f"FixTweet API returned empty content for {url}")
+
+    if not title_hint and author_label:
+        title_hint = f"{author_label} on X"
+
+    return "\n\n".join(parts).strip(), title_hint
+
+
 async def ingest_url(url: str, settings: Settings) -> IngestedContent:
-    """Ingest a URL via Jina Reader, falling back to Playwright for X/Twitter or blocked/short pages."""
+    """Ingest a URL via Jina Reader, FixTweet (for X/Twitter), or Playwright fallback."""
     clean_url = validate_url(url)
 
     if is_x_url(clean_url):
-        logger.info("Detected X/Twitter URL (%s); using Playwright directly.", clean_url)
+        logger.info("Detected X/Twitter URL (%s); trying FixTweet API first.", clean_url)
+        try:
+            fx_text, fx_title = await fetch_via_fxtwitter(clean_url, settings)
+            return IngestedContent(
+                source_type="url",
+                extraction_method="fxtwitter",
+                text=fx_text,
+                source_url=clean_url,
+                title_hint=fx_title,
+            )
+        except Exception as fx_exc:
+            logger.warning(
+                "FixTweet API failed for %s (%s); falling back to Playwright.",
+                clean_url,
+                fx_exc,
+            )
+
         text, title_hint = await fetch_with_playwright(clean_url, settings)
         return IngestedContent(
             source_type="url",

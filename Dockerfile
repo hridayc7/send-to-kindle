@@ -13,7 +13,7 @@ WORKDIR /app
 # Install crisp serif/sans fonts for Pillow EPUB covers plus Python & Playwright Chromium deps
 COPY requirements.txt ./
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core libatomic1 \
     && pip install --upgrade pip \
     && pip install -r requirements.txt \
     && playwright install --with-deps chromium \

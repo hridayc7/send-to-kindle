@@ -172,9 +172,32 @@ async def test_ingest_url_falls_back_to_playwright_on_short_or_login_wall(base_s
     mock_pw.assert_awaited_once()
 
 
-async def test_ingest_x_url_goes_directly_to_playwright(base_settings: Settings):
+async def test_ingest_x_url_uses_fxtwitter_first(base_settings: Settings):
     with (
         patch("app.ingest.fetch_via_jina", new=AsyncMock()) as mock_jina,
+        patch(
+            "app.ingest.fetch_via_fxtwitter",
+            new=AsyncMock(return_value=("Author: Test (@test)\n\nFull X Article body", "X Article Title")),
+        ) as mock_fx,
+        patch("app.ingest.fetch_with_playwright", new=AsyncMock()) as mock_pw,
+    ):
+        result = await ingest_url("https://x.com/someone/status/1234567890", base_settings)
+
+    assert result.extraction_method == "fxtwitter"
+    assert result.title_hint == "X Article Title"
+    assert "Full X Article body" in (result.text or "")
+    mock_jina.assert_not_awaited()
+    mock_fx.assert_awaited_once()
+    mock_pw.assert_not_awaited()
+
+
+async def test_ingest_x_url_falls_back_to_playwright_when_fxtwitter_fails(base_settings: Settings):
+    with (
+        patch("app.ingest.fetch_via_jina", new=AsyncMock()) as mock_jina,
+        patch(
+            "app.ingest.fetch_via_fxtwitter",
+            new=AsyncMock(side_effect=httpx.ConnectError("fxtwitter down")),
+        ) as mock_fx,
         patch(
             "app.ingest.fetch_with_playwright",
             new=AsyncMock(return_value=("--- Post 1 ---\nThread text", "Author on X")),
@@ -185,6 +208,7 @@ async def test_ingest_x_url_goes_directly_to_playwright(base_settings: Settings)
     assert result.extraction_method == "playwright"
     assert "Thread text" in (result.text or "")
     mock_jina.assert_not_awaited()
+    mock_fx.assert_awaited_once()
     mock_pw.assert_awaited_once()
 
 
