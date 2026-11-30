@@ -262,3 +262,19 @@ def test_multi_user_apple_google_auth_isolation_and_account_deletion(base_settin
         assert client.get("/api/archive", headers=headers_a).json()["items"] == []
     finally:
         app.dependency_overrides.clear()
+
+
+def test_reviewer_sandbox_passphrase_is_isolated(base_settings: Settings):
+    """Reviewer passphrase unlocks an isolated EPUB-only sandbox without exposing owner data."""
+    settings = base_settings.model_copy(update={"reviewer_passphrase": "inkstill-apple-review"})
+    client = _client_with_settings(settings)
+    try:
+        r = client.get("/api/auth/status", headers={"X-API-Key": "inkstill-apple-review"})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["authenticated"] is True
+        assert data["user"]["uid"] == "apple_reviewer"
+        assert data["user"]["kindle_email"] == ""
+        assert data["user"]["onboarding_completed"] is True
+    finally:
+        app.dependency_overrides.clear()

@@ -155,6 +155,10 @@ class Settings(BaseSettings):
         default="",
         description="HMAC secret for signing InkStill session JWTs (falls back to API_KEY).",
     )
+    reviewer_passphrase: str = Field(
+        default="",
+        description="Optional isolated sandbox passphrase for Apple App Store / TestFlight Review.",
+    )
 
     @property
     def effective_gemini_api_key(self) -> str:

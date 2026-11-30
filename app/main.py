@@ -81,6 +81,22 @@ if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+REVIEWER_UID = "apple_reviewer"
+
+
+def _make_reviewer_profile(settings: Settings) -> UserProfile:
+    """Isolated EPUB-only sandbox profile for Apple App Store / TestFlight reviewers."""
+    return UserProfile(
+        uid=REVIEWER_UID,
+        provider="reviewer",
+        email="reviewer@inkstill.app",
+        display_name="App Reviewer",
+        kindle_email="",
+        onboarding_completed=True,
+        created_at="",
+    )
+
+
 def _make_legacy_session_token(api_key: str) -> str:
     """Derive legacy deterministic HMAC cookie value from API_KEY for owner web sessions."""
     return hmac.new(
@@ -121,10 +137,17 @@ async def _resolve_user_from_credentials(
             except AuthError:
                 return None
 
-    # 2. Legacy X-API-Key header (curl, iOS Shortcut, owner)
+    # 2. Legacy X-API-Key header (curl, iOS Shortcut, owner, or isolated Apple Reviewer sandbox)
     if x_api_key and settings.api_key and hmac.compare_digest(x_api_key, settings.api_key):
         saved = await store.get_user_profile(OWNER_UID)
         return saved or make_owner_profile(settings)
+    if (
+        x_api_key
+        and settings.reviewer_passphrase
+        and hmac.compare_digest(x_api_key, settings.reviewer_passphrase)
+    ):
+        saved = await store.get_user_profile(REVIEWER_UID)
+        return saved or _make_reviewer_profile(settings)
 
     # 3. HttpOnly session cookie (web app)
     if session_cookie and settings.api_key:
@@ -431,15 +454,28 @@ async def auth_login(
             detail="Server API_KEY is not configured.",
         )
     candidate = body.api_key.strip()
-    if not candidate or not hmac.compare_digest(candidate, settings.api_key):
+    is_owner = bool(candidate and hmac.compare_digest(candidate, settings.api_key))
+    is_reviewer = bool(
+        candidate
+        and settings.reviewer_passphrase
+        and hmac.compare_digest(candidate, settings.reviewer_passphrase)
+    )
+    if not (is_owner or is_reviewer):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect passphrase.",
         )
 
     store = get_archive_store(settings)
-    profile = await store.get_user_profile(OWNER_UID) or make_owner_profile(settings)
-    session_jwt = issue_session_jwt(profile, settings)
+    if is_reviewer:
+        profile = await store.get_user_profile(REVIEWER_UID) or _make_reviewer_profile(settings)
+        session_jwt = issue_session_jwt(profile, settings)
+        cookie_val = session_jwt
+    else:
+        profile = await store.get_user_profile(OWNER_UID) or make_owner_profile(settings)
+        session_jwt = issue_session_jwt(profile, settings)
+        cookie_val = _make_legacy_session_token(settings.api_key)
+
     sender = settings.effective_sender_email
 
     response = JSONResponse(
@@ -455,7 +491,7 @@ async def auth_login(
     )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
-        value=_make_legacy_session_token(settings.api_key),
+        value=cookie_val,
         max_age=SESSION_COOKIE_MAX_AGE,
         httponly=True,
         samesite="lax",
