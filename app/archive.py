@@ -1,4 +1,4 @@
-"""Persistent archive storage for documents sent to Kindle (Cloud Firestore + in-memory fallback)."""
+"""Persistent per-user archive & profile storage (Cloud Firestore + in-memory fallback)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from typing import Any
 
 from PIL import Image
 
+from app.auth import UserProfile
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -24,11 +25,12 @@ THUMB_WIDTH = 600
 THUMB_HEIGHT = 800
 # Stay safely below Firestore's 1 MiB per-document limit when storing raw .epub bytes
 MAX_STORED_EPUB_BYTES = 920_000
+OWNER_UID = "owner"
 
 
 @dataclass
 class ArchiveItem:
-    """Metadata and optional 3:4 JPEG cover thumbnail for a sent Kindle document."""
+    """Metadata and optional 3:4 JPEG cover thumbnail for a sent Kindle/EPUB document."""
 
     id: str
     title: str
@@ -47,9 +49,10 @@ class ArchiveItem:
     cover_thumb_b64: str | None = None
     has_epub: bool = False
     epub_filename: str | None = None
+    user_id: str = OWNER_UID
 
     def to_public_dict(self) -> dict[str, Any]:
-        """Serialize metadata for the web UI without inlining raw cover or EPUB bytes."""
+        """Serialize metadata for the web/iOS UI without inlining raw cover or EPUB bytes."""
         has_cover = bool(self.cover_thumb_b64)
         return {
             "id": self.id,
@@ -107,6 +110,7 @@ def create_archive_item(
     cover_bytes: bytes | None = None,
     has_epub: bool = False,
     epub_filename: str | None = None,
+    user_id: str = OWNER_UID,
 ) -> ArchiveItem:
     """Build a new ArchiveItem with generated UUID, UTC timestamp, and thumbnail."""
     return ArchiveItem(
@@ -127,114 +131,171 @@ def create_archive_item(
         cover_thumb_b64=make_cover_thumbnail_b64(cover_bytes),
         has_epub=has_epub,
         epub_filename=epub_filename,
+        user_id=user_id,
     )
 
 
 class ArchiveStore(ABC):
-    """Abstract archive persistence layer."""
+    """Abstract per-user archive & profile persistence layer."""
 
     @abstractmethod
-    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
-        """Persist an ArchiveItem and optional raw .epub payload."""
+    async def save_item(
+        self,
+        item: ArchiveItem,
+        epub_bytes: bytes | None = None,
+        *,
+        user_id: str | None = None,
+    ) -> ArchiveItem:
+        """Persist an ArchiveItem and optional raw .epub payload for user_id."""
 
     @abstractmethod
-    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Return newest-first list of public archive metadata dicts."""
+    async def list_items(self, limit: int = 100, *, user_id: str = OWNER_UID) -> list[dict[str, Any]]:
+        """Return newest-first list of public archive metadata dicts for user_id."""
 
     @abstractmethod
-    async def get_cover_bytes(self, item_id: str) -> bytes | None:
+    async def get_cover_bytes(self, item_id: str, *, user_id: str = OWNER_UID) -> bytes | None:
         """Return decoded JPEG cover thumbnail bytes for an archived item."""
 
     @abstractmethod
-    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
+    async def get_epub(self, item_id: str, *, user_id: str = OWNER_UID) -> tuple[bytes, str] | None:
         """Return (epub_bytes, filename) for an archived item, or None if unavailable."""
 
     @abstractmethod
-    async def get_item(self, item_id: str) -> ArchiveItem | None:
-        """Return full ArchiveItem by ID, or None if not found."""
+    async def get_item(self, item_id: str, *, user_id: str = OWNER_UID) -> ArchiveItem | None:
+        """Return full ArchiveItem by ID for user_id, or None if not found."""
 
     @abstractmethod
-    async def delete_item(self, item_id: str) -> bool:
-        """Remove an item (and its stored EPUB, if any) from the archive. Returns True if deleted."""
+    async def delete_item(self, item_id: str, *, user_id: str = OWNER_UID) -> bool:
+        """Remove an item (and its stored EPUB, if any) for user_id. Returns True if deleted."""
+
+    @abstractmethod
+    async def get_user_profile(self, uid: str) -> UserProfile | None:
+        """Load a UserProfile by uid, or None if not yet created."""
+
+    @abstractmethod
+    async def save_user_profile(self, profile: UserProfile) -> UserProfile:
+        """Create or update a UserProfile."""
+
+    @abstractmethod
+    async def delete_user_account(self, uid: str) -> None:
+        """Delete a user's profile and all archived items & EPUBs."""
 
 
 class NullArchiveStore(ArchiveStore):
-    """No-op archive store when ARCHIVE_BACKEND=none."""
+    """No-op store when ARCHIVE_BACKEND=none."""
 
-    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
+    async def save_item(
+        self, item: ArchiveItem, epub_bytes: bytes | None = None, *, user_id: str | None = None
+    ) -> ArchiveItem:
         return item
 
-    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
+    async def list_items(self, limit: int = 100, *, user_id: str = OWNER_UID) -> list[dict[str, Any]]:
         return []
 
-    async def get_cover_bytes(self, item_id: str) -> bytes | None:
+    async def get_cover_bytes(self, item_id: str, *, user_id: str = OWNER_UID) -> bytes | None:
         return None
 
-    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
+    async def get_epub(self, item_id: str, *, user_id: str = OWNER_UID) -> tuple[bytes, str] | None:
         return None
 
-    async def get_item(self, item_id: str) -> ArchiveItem | None:
+    async def get_item(self, item_id: str, *, user_id: str = OWNER_UID) -> ArchiveItem | None:
         return None
 
-    async def delete_item(self, item_id: str) -> bool:
+    async def delete_item(self, item_id: str, *, user_id: str = OWNER_UID) -> bool:
         return False
+
+    async def get_user_profile(self, uid: str) -> UserProfile | None:
+        return None
+
+    async def save_user_profile(self, profile: UserProfile) -> UserProfile:
+        return profile
+
+    async def delete_user_account(self, uid: str) -> None:
+        return None
 
 
 class MemoryArchiveStore(ArchiveStore):
-    """Thread-safe in-memory archive store for local development and tests."""
+    """Thread-safe in-memory per-user archive & profile store for local dev and tests."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._items: dict[str, ArchiveItem] = {}
-        self._epubs: dict[str, tuple[bytes, str]] = {}
+        self._items: dict[str, dict[str, ArchiveItem]] = {}
+        self._epubs: dict[str, dict[str, tuple[bytes, str]]] = {}
+        self._users: dict[str, UserProfile] = {}
 
-    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
+    async def save_item(
+        self,
+        item: ArchiveItem,
+        epub_bytes: bytes | None = None,
+        *,
+        user_id: str | None = None,
+    ) -> ArchiveItem:
+        uid = user_id or item.user_id or OWNER_UID
+        item.user_id = uid
         with self._lock:
             if epub_bytes and len(epub_bytes) <= MAX_STORED_EPUB_BYTES:
                 fname = item.epub_filename or f"{item.title}.epub"
                 item.has_epub = True
                 item.epub_filename = fname
-                self._epubs[item.id] = (epub_bytes, fname)
-            self._items[item.id] = item
+                self._epubs.setdefault(uid, {})[item.id] = (epub_bytes, fname)
+            self._items.setdefault(uid, {})[item.id] = item
         return item
 
-    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
+    async def list_items(self, limit: int = 100, *, user_id: str = OWNER_UID) -> list[dict[str, Any]]:
         with self._lock:
-            ordered = sorted(
-                self._items.values(),
-                key=lambda x: x.sent_at,
-                reverse=True,
-            )[:limit]
+            bucket = self._items.get(user_id, {})
+            ordered = sorted(bucket.values(), key=lambda x: x.sent_at, reverse=True)[:limit]
         return [item.to_public_dict() for item in ordered]
 
-    async def get_cover_bytes(self, item_id: str) -> bytes | None:
+    async def get_cover_bytes(self, item_id: str, *, user_id: str = OWNER_UID) -> bytes | None:
         with self._lock:
-            item = self._items.get(item_id)
+            item = self._items.get(user_id, {}).get(item_id)
         if not item or not item.cover_thumb_b64:
             return None
         return base64.b64decode(item.cover_thumb_b64)
 
-    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
+    async def get_epub(self, item_id: str, *, user_id: str = OWNER_UID) -> tuple[bytes, str] | None:
         with self._lock:
-            return self._epubs.get(item_id)
+            return self._epubs.get(user_id, {}).get(item_id)
 
-    async def get_item(self, item_id: str) -> ArchiveItem | None:
+    async def get_item(self, item_id: str, *, user_id: str = OWNER_UID) -> ArchiveItem | None:
         with self._lock:
-            return self._items.get(item_id)
+            return self._items.get(user_id, {}).get(item_id)
 
-    async def delete_item(self, item_id: str) -> bool:
+    async def delete_item(self, item_id: str, *, user_id: str = OWNER_UID) -> bool:
         with self._lock:
-            self._epubs.pop(item_id, None)
-            return self._items.pop(item_id, None) is not None
+            self._epubs.get(user_id, {}).pop(item_id, None)
+            return self._items.get(user_id, {}).pop(item_id, None) is not None
+
+    async def get_user_profile(self, uid: str) -> UserProfile | None:
+        with self._lock:
+            return self._users.get(uid)
+
+    async def save_user_profile(self, profile: UserProfile) -> UserProfile:
+        with self._lock:
+            self._users[profile.uid] = profile
+        return profile
+
+    async def delete_user_account(self, uid: str) -> None:
+        with self._lock:
+            self._users.pop(uid, None)
+            self._items.pop(uid, None)
+            self._epubs.pop(uid, None)
 
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
             self._epubs.clear()
+            self._users.clear()
 
 
 class FirestoreArchiveStore(ArchiveStore):
-    """Google Cloud Firestore archive store (uses ADC on Cloud Run)."""
+    """Google Cloud Firestore per-user archive & profile store (uses ADC on Cloud Run).
+
+    Legacy owner items live in `kindle_archive` / `kindle_archive_epubs` to preserve
+    existing books; each Apple/Google user's items are strictly isolated under
+    `users/{uid}/archive` and `users/{uid}/epubs`.
+    """
 
     def __init__(self, collection_name: str = "kindle_archive", project_id: str = "") -> None:
         from google.cloud import firestore
@@ -245,14 +306,22 @@ class FirestoreArchiveStore(ArchiveStore):
         self._client = firestore.Client(**kwargs)
         self._collection_name = collection_name
         self._epub_collection_name = f"{collection_name}_epubs"
+        self._users_collection_name = "users"
 
-    def _col(self) -> Any:
-        return self._client.collection(self._collection_name)
+    def _users_col(self) -> Any:
+        return self._client.collection(self._users_collection_name)
 
-    def _epub_col(self) -> Any:
-        return self._client.collection(self._epub_collection_name)
+    def _archive_col(self, user_id: str) -> Any:
+        if user_id == OWNER_UID:
+            return self._client.collection(self._collection_name)
+        return self._users_col().document(user_id).collection("archive")
 
-    def _doc_to_item(self, doc_id: str, data: dict[str, Any]) -> ArchiveItem:
+    def _epub_col(self, user_id: str) -> Any:
+        if user_id == OWNER_UID:
+            return self._client.collection(self._epub_collection_name)
+        return self._users_col().document(user_id).collection("epubs")
+
+    def _doc_to_item(self, doc_id: str, data: dict[str, Any], user_id: str) -> ArchiveItem:
         return ArchiveItem(
             id=str(data.get("id") or doc_id),
             title=str(data.get("title") or "Untitled"),
@@ -271,13 +340,17 @@ class FirestoreArchiveStore(ArchiveStore):
             cover_thumb_b64=data.get("cover_thumb_b64"),
             has_epub=bool(data.get("has_epub", False)),
             epub_filename=data.get("epub_filename"),
+            user_id=str(data.get("user_id") or user_id),
         )
 
-    def _save_sync(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
+    def _save_sync(
+        self, item: ArchiveItem, epub_bytes: bytes | None, user_id: str
+    ) -> ArchiveItem:
+        item.user_id = user_id
         if epub_bytes and len(epub_bytes) <= MAX_STORED_EPUB_BYTES:
             fname = item.epub_filename or f"{item.title}.epub"
             try:
-                self._epub_col().document(item.id).set(
+                self._epub_col(user_id).document(item.id).set(
                     {
                         "id": item.id,
                         "filename": fname,
@@ -299,32 +372,32 @@ class FirestoreArchiveStore(ArchiveStore):
             )
             item.has_epub = False
 
-        self._col().document(item.id).set(asdict(item))
+        self._archive_col(user_id).document(item.id).set(asdict(item))
         return item
 
-    def _list_sync(self, limit: int) -> list[dict[str, Any]]:
+    def _list_sync(self, limit: int, user_id: str) -> list[dict[str, Any]]:
         from google.cloud import firestore
 
         query = (
-            self._col()
+            self._archive_col(user_id)
             .order_by("sent_at", direction=firestore.Query.DESCENDING)
             .limit(limit)
         )
         results: list[dict[str, Any]] = []
         for snap in query.stream():
             data = snap.to_dict() or {}
-            item = self._doc_to_item(snap.id, data)
+            item = self._doc_to_item(snap.id, data, user_id)
             results.append(item.to_public_dict())
         return results
 
-    def _get_sync(self, item_id: str) -> ArchiveItem | None:
-        snap = self._col().document(item_id).get()
+    def _get_sync(self, item_id: str, user_id: str) -> ArchiveItem | None:
+        snap = self._archive_col(user_id).document(item_id).get()
         if not snap.exists:
             return None
-        return self._doc_to_item(snap.id, snap.to_dict() or {})
+        return self._doc_to_item(snap.id, snap.to_dict() or {}, user_id)
 
-    def _get_epub_sync(self, item_id: str) -> tuple[bytes, str] | None:
-        snap = self._epub_col().document(item_id).get()
+    def _get_epub_sync(self, item_id: str, user_id: str) -> tuple[bytes, str] | None:
+        snap = self._epub_col(user_id).document(item_id).get()
         if not snap.exists:
             return None
         data = snap.to_dict() or {}
@@ -334,38 +407,81 @@ class FirestoreArchiveStore(ArchiveStore):
         filename = str(data.get("filename") or f"{item_id}.epub")
         return bytes(raw), filename
 
-    def _delete_sync(self, item_id: str) -> bool:
-        ref = self._col().document(item_id)
+    def _delete_sync(self, item_id: str, user_id: str) -> bool:
+        ref = self._archive_col(user_id).document(item_id)
         snap = ref.get()
         if not snap.exists:
             return False
         ref.delete()
         try:
-            self._epub_col().document(item_id).delete()
+            self._epub_col(user_id).document(item_id).delete()
         except Exception as exc:
             logger.warning("Failed to delete archived EPUB doc %s: %s", item_id, exc)
         return True
 
-    async def save_item(self, item: ArchiveItem, epub_bytes: bytes | None = None) -> ArchiveItem:
-        return await asyncio.to_thread(self._save_sync, item, epub_bytes)
+    def _get_user_sync(self, uid: str) -> UserProfile | None:
+        snap = self._users_col().document(uid).get()
+        if not snap.exists:
+            return None
+        d = snap.to_dict() or {}
+        return UserProfile(
+            uid=str(d.get("uid") or uid),
+            provider=str(d.get("provider") or "apple"),
+            email=str(d.get("email") or ""),
+            display_name=str(d.get("display_name") or ""),
+            kindle_email=str(d.get("kindle_email") or ""),
+            onboarding_completed=bool(d.get("onboarding_completed", False)),
+            created_at=str(d.get("created_at") or ""),
+        )
 
-    async def list_items(self, limit: int = 100) -> list[dict[str, Any]]:
-        return await asyncio.to_thread(self._list_sync, limit)
+    def _save_user_sync(self, profile: UserProfile) -> UserProfile:
+        self._users_col().document(profile.uid).set(asdict(profile), merge=True)
+        return profile
 
-    async def get_cover_bytes(self, item_id: str) -> bytes | None:
-        item = await self.get_item(item_id)
+    def _delete_user_sync(self, uid: str) -> None:
+        for snap in self._archive_col(uid).stream():
+            snap.reference.delete()
+        for snap in self._epub_col(uid).stream():
+            snap.reference.delete()
+        if uid != OWNER_UID:
+            self._users_col().document(uid).delete()
+
+    async def save_item(
+        self,
+        item: ArchiveItem,
+        epub_bytes: bytes | None = None,
+        *,
+        user_id: str | None = None,
+    ) -> ArchiveItem:
+        uid = user_id or item.user_id or OWNER_UID
+        return await asyncio.to_thread(self._save_sync, item, epub_bytes, uid)
+
+    async def list_items(self, limit: int = 100, *, user_id: str = OWNER_UID) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._list_sync, limit, user_id)
+
+    async def get_cover_bytes(self, item_id: str, *, user_id: str = OWNER_UID) -> bytes | None:
+        item = await self.get_item(item_id, user_id=user_id)
         if not item or not item.cover_thumb_b64:
             return None
         return base64.b64decode(item.cover_thumb_b64)
 
-    async def get_epub(self, item_id: str) -> tuple[bytes, str] | None:
-        return await asyncio.to_thread(self._get_epub_sync, item_id)
+    async def get_epub(self, item_id: str, *, user_id: str = OWNER_UID) -> tuple[bytes, str] | None:
+        return await asyncio.to_thread(self._get_epub_sync, item_id, user_id)
 
-    async def get_item(self, item_id: str) -> ArchiveItem | None:
-        return await asyncio.to_thread(self._get_sync, item_id)
+    async def get_item(self, item_id: str, *, user_id: str = OWNER_UID) -> ArchiveItem | None:
+        return await asyncio.to_thread(self._get_sync, item_id, user_id)
 
-    async def delete_item(self, item_id: str) -> bool:
-        return await asyncio.to_thread(self._delete_sync, item_id)
+    async def delete_item(self, item_id: str, *, user_id: str = OWNER_UID) -> bool:
+        return await asyncio.to_thread(self._delete_sync, item_id, user_id)
+
+    async def get_user_profile(self, uid: str) -> UserProfile | None:
+        return await asyncio.to_thread(self._get_user_sync, uid)
+
+    async def save_user_profile(self, profile: UserProfile) -> UserProfile:
+        return await asyncio.to_thread(self._save_user_sync, profile)
+
+    async def delete_user_account(self, uid: str) -> None:
+        await asyncio.to_thread(self._delete_user_sync, uid)
 
 
 _store_lock = threading.Lock()
@@ -395,10 +511,10 @@ def get_archive_store(settings: Settings) -> ArchiveStore:
                 project_id=settings.gcp_project_id,
             )
         else:
-            # 'auto': use Firestore on Cloud Run (K_SERVICE env var) or when explicitly configured,
-            # otherwise fall back to in-memory for local dev and unit tests.
             on_cloud_run = bool(os.getenv("K_SERVICE"))
-            has_explicit_creds = bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or settings.gcp_project_id.strip())
+            has_explicit_creds = bool(
+                os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or settings.gcp_project_id.strip()
+            )
             if on_cloud_run or has_explicit_creds:
                 try:
                     store = FirestoreArchiveStore(

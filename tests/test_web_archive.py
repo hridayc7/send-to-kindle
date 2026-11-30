@@ -178,3 +178,87 @@ def test_send_stream_emits_stages_cover_and_persists_archive(base_settings: Sett
         assert client.delete(f"/api/archive/{item_id}").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_multi_user_apple_google_auth_isolation_and_account_deletion(base_settings: Settings):
+    """Verify Apple/Google OAuth sign-in, per-user shelf isolation, Kindle setup, and DELETE /api/me."""
+    fake_doc = KindleDocument(
+        title="Effortless Reading",
+        author="Author",
+        category="ESSAY",
+        cover_sketch_idea="A tiny leaf floating onto an open book.",
+        markdown_body="## Quiet\n\nSimple prose.",
+    )
+    fake_provider = MagicMock()
+    fake_provider.format_for_kindle = AsyncMock(return_value=fake_doc)
+
+    client = _client_with_settings(base_settings)
+    try:
+        # User A signs in with Apple
+        with patch(
+            "app.main.verify_apple_identity_token",
+            new=AsyncMock(return_value={"uid": "apple_user_a", "email": "brother@icloud.com"}),
+        ):
+            r_a = client.post(
+                "/api/auth/apple",
+                json={"identity_token": "fake-apple-jwt", "full_name": "Brother"},
+            )
+        assert r_a.status_code == 200
+        token_a = r_a.json()["token"]
+        assert r_a.json()["user"]["onboarding_completed"] is False
+        assert r_a.json()["user"]["kindle_email"] == ""
+
+        # User B signs in with Google
+        with patch(
+            "app.main.verify_google_identity_token",
+            new=AsyncMock(
+                return_value={
+                    "uid": "google_user_b",
+                    "email": "gf@gmail.com",
+                    "display_name": "Girlfriend",
+                }
+            ),
+        ):
+            r_b = client.post("/api/auth/google", json={"id_token": "fake-google-jwt"})
+        assert r_b.status_code == 200
+        token_b = r_b.json()["token"]
+
+        headers_a = {"Authorization": f"Bearer {token_a}"}
+        headers_b = {"Authorization": f"Bearer {token_b}"}
+
+        # User A skips email setup (empty kindle_email) and generates an EPUB-only book
+        r_upd = client.put("/api/me", headers=headers_a, json={"onboarding_completed": True})
+        assert r_upd.status_code == 200
+        assert r_upd.json()["onboarding_completed"] is True
+
+        with (
+            patch("app.main.get_llm_provider", return_value=fake_provider),
+            patch("app.cover_builder.generate_sketch_bytes", new=AsyncMock(return_value=None)),
+            patch("app.mailer.smtplib.SMTP") as mock_smtp,
+        ):
+            r_stream = client.post(
+                "/api/send-stream",
+                headers=headers_a,
+                data={"text": "Some notes for XTEINK / Kindle app", "cover": "minimal"},
+            )
+        assert r_stream.status_code == 200
+        # No SMTP called because User A skipped Kindle email!
+        mock_smtp.assert_not_called()
+
+        # User A sees 1 book; User B sees 0 books (strict isolation!)
+        items_a = client.get("/api/archive", headers=headers_a).json()["items"]
+        items_b = client.get("/api/archive", headers=headers_b).json()["items"]
+        assert len(items_a) == 1
+        assert items_a[0]["has_epub"] is True
+        assert items_b == []
+
+        # User B cannot access User A's EPUB
+        assert client.get(f"/api/archive/{items_a[0]['id']}/epub", headers=headers_b).status_code == 404
+
+        # User A deletes account (Apple Guideline 5.1.1(v))
+        r_del_acct = client.delete("/api/me", headers=headers_a)
+        assert r_del_acct.status_code == 200
+        assert r_del_acct.json()["deleted"] is True
+        assert client.get("/api/archive", headers=headers_a).json()["items"] == []
+    finally:
+        app.dependency_overrides.clear()

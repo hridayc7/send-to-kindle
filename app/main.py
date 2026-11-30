@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for the send-to-kindle service and E-Ink web app."""
+"""FastAPI entrypoint for InkStill (send-to-kindle) service and E-Ink web app."""
 
 from __future__ import annotations
 
@@ -30,10 +30,21 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.archive import (
+    OWNER_UID,
     ArchiveItem,
     create_archive_item,
     get_archive_store,
     make_cover_thumbnail_b64,
+)
+from app.auth import (
+    AuthError,
+    UserProfile,
+    issue_session_jwt,
+    make_owner_profile,
+    now_utc_iso,
+    verify_apple_identity_token,
+    verify_google_identity_token,
+    verify_session_jwt,
 )
 from app.config import Settings, get_settings
 from app.cover_builder import (
@@ -58,11 +69,11 @@ SESSION_COOKIE_NAME = "stk_session"
 SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 90  # 90 days
 
 app = FastAPI(
-    title="send-to-kindle",
-    version="1.1.0",
+    title="InkStill (send-to-kindle)",
+    version="1.2.0",
     description=(
         "Convert URLs, X/Twitter threads, raw text, or images into Kindle-friendly "
-        "EPUBs with black-and-white xkcd-inspired covers and email them directly to your Kindle."
+        "EPUBs with black-and-white xkcd-inspired covers and deliver them to Kindle or E-Ink readers."
     ),
 )
 
@@ -70,8 +81,8 @@ if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
-def _make_session_token(api_key: str) -> str:
-    """Derive a deterministic HMAC session cookie value from API_KEY."""
+def _make_legacy_session_token(api_key: str) -> str:
+    """Derive legacy deterministic HMAC cookie value from API_KEY for owner web sessions."""
     return hmac.new(
         api_key.encode("utf-8"),
         b"send-to-kindle-web-session-v1",
@@ -79,40 +90,89 @@ def _make_session_token(api_key: str) -> str:
     ).hexdigest()
 
 
-def _is_authenticated(
+async def _resolve_user_from_credentials(
     settings: Settings,
+    *,
+    authorization: str | None = None,
     x_api_key: str | None = None,
     session_cookie: str | None = None,
-) -> bool:
-    """Check whether either X-API-Key header or signed HttpOnly session cookie is valid."""
-    if not settings.api_key:
-        return False
-    if x_api_key and hmac.compare_digest(x_api_key, settings.api_key):
-        return True
-    if session_cookie:
-        expected = _make_session_token(settings.api_key)
-        if hmac.compare_digest(session_cookie, expected):
-            return True
-    return False
+) -> UserProfile | None:
+    """Resolve authenticated UserProfile from Bearer JWT, X-API-Key, or session cookie."""
+    store = get_archive_store(settings)
+
+    # 1. Bearer JWT (InkStill iOS / macOS / Share Extension)
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        if token:
+            try:
+                claims = verify_session_jwt(token, settings)
+                uid = str(claims["sub"])
+                if uid == OWNER_UID:
+                    saved = await store.get_user_profile(OWNER_UID)
+                    return saved or make_owner_profile(settings)
+                saved = await store.get_user_profile(uid)
+                if saved is not None:
+                    return saved
+                return UserProfile(
+                    uid=uid,
+                    provider=str(claims.get("provider") or "apple"),
+                    created_at=now_utc_iso(),
+                )
+            except AuthError:
+                return None
+
+    # 2. Legacy X-API-Key header (curl, iOS Shortcut, owner)
+    if x_api_key and settings.api_key and hmac.compare_digest(x_api_key, settings.api_key):
+        saved = await store.get_user_profile(OWNER_UID)
+        return saved or make_owner_profile(settings)
+
+    # 3. HttpOnly session cookie (web app)
+    if session_cookie and settings.api_key:
+        expected_legacy = _make_legacy_session_token(settings.api_key)
+        if hmac.compare_digest(session_cookie, expected_legacy):
+            saved = await store.get_user_profile(OWNER_UID)
+            return saved or make_owner_profile(settings)
+        try:
+            claims = verify_session_jwt(session_cookie, settings)
+            uid = str(claims["sub"])
+            saved = await store.get_user_profile(uid)
+            if saved is not None:
+                return saved
+            if uid == OWNER_UID:
+                return make_owner_profile(settings)
+            return UserProfile(uid=uid, provider=str(claims.get("provider") or "apple"))
+        except AuthError:
+            return None
+
+    return None
 
 
-def verify_api_key(
+async def get_current_user(
+    authorization: str | None = Header(default=None, alias="Authorization"),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     stk_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     settings: Settings = Depends(get_settings),
-) -> None:
-    """Validate either the X-API-Key header or the web session cookie."""
-    if not settings.api_key:
+) -> UserProfile:
+    """FastAPI dependency requiring valid Bearer JWT, X-API-Key, or session cookie."""
+    if not settings.api_key and not settings.jwt_secret:
         logger.error("Server API_KEY is not configured.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Server API_KEY is not configured.",
         )
-    if not _is_authenticated(settings, x_api_key=x_api_key, session_cookie=stk_session):
+
+    user = await _resolve_user_from_credentials(
+        settings,
+        authorization=authorization,
+        x_api_key=x_api_key,
+        session_cookie=stk_session,
+    )
+    if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing X-API-Key header.",
+            detail="Invalid or missing authentication credentials.",
         )
+    return user
 
 
 def _sse_event(event_name: str, payload: dict[str, Any]) -> str:
@@ -124,11 +184,13 @@ async def _persist_archive_safe(
     settings: Settings,
     item: ArchiveItem,
     epub_bytes: bytes | None = None,
+    *,
+    user_id: str = OWNER_UID,
 ) -> ArchiveItem:
-    """Save an ArchiveItem and optional EPUB bytes without ever failing Kindle delivery."""
+    """Save an ArchiveItem and optional EPUB bytes without ever failing delivery."""
     try:
         store = get_archive_store(settings)
-        return await store.save_item(item, epub_bytes=epub_bytes)
+        return await store.save_item(item, epub_bytes=epub_bytes, user_id=user_id)
     except Exception as exc:
         logger.warning("Failed to persist item %s to archive: %s", item.id, exc)
         return item
@@ -145,6 +207,8 @@ async def run_pipeline(
     title_hint: str | None = None,
     kindle_email: str | None = None,
     cover_mode: str | None = None,
+    user_id: str = OWNER_UID,
+    allow_epub_only: bool = False,
 ) -> dict[str, Any]:
     """Execute the full ingest -> LLM -> cover -> EPUB -> email -> archive pipeline."""
     ingested = await ingest_content(
@@ -172,7 +236,14 @@ async def run_pipeline(
     epub_path: Path | None = None
     epub_bytes: bytes | None = None
     epub_filename: str | None = None
-    target_email = (kindle_email or settings.kindle_email).strip()
+    target_email = (
+        kindle_email.strip()
+        if kindle_email is not None
+        else (settings.kindle_email.strip() if user_id == OWNER_UID else "")
+    )
+    should_email = bool(target_email) or not allow_epub_only
+    delivered_via_email = False
+
     try:
         epub_path = await asyncio.to_thread(
             build_epub,
@@ -182,14 +253,20 @@ async def run_pipeline(
         )
         epub_bytes = await asyncio.to_thread(epub_path.read_bytes)
         epub_filename = epub_path.name
-        await asyncio.to_thread(
-            send_epub_to_kindle,
-            epub_path,
-            settings,
-            subject=doc.title,
-            kindle_email=target_email,
-            delete_after_send=True,
-        )
+        if should_email and target_email:
+            await asyncio.to_thread(
+                send_epub_to_kindle,
+                epub_path,
+                settings,
+                subject=doc.title,
+                kindle_email=target_email,
+                delete_after_send=True,
+            )
+            epub_path = None
+            delivered_via_email = True
+        else:
+            cleanup_temp_epub(epub_path)
+            epub_path = None
     except Exception:
         if epub_path is not None:
             cleanup_temp_epub(epub_path)
@@ -209,14 +286,17 @@ async def run_pipeline(
         extraction_method=ingested.extraction_method,
         cover_embedded=cover_bytes is not None,
         cover_sketch_idea=doc.cover_sketch_idea,
-        kindle_email=target_email,
+        kindle_email=target_email if delivered_via_email else "",
         cover_bytes=cover_bytes,
         epub_filename=epub_filename,
+        user_id=user_id,
     )
-    archive_item = await _persist_archive_safe(settings, archive_item, epub_bytes=epub_bytes)
+    archive_item = await _persist_archive_safe(
+        settings, archive_item, epub_bytes=epub_bytes, user_id=user_id
+    )
 
     return {
-        "status": "sent",
+        "status": "sent" if delivered_via_email else "ready",
         "id": archive_item.id,
         "title": doc.title,
         "author": doc.author,
@@ -242,6 +322,7 @@ async def _run_pipeline_background(
     title_hint: str | None = None,
     kindle_email: str | None = None,
     cover_mode: str | None = None,
+    user_id: str = OWNER_UID,
 ) -> None:
     """Wrapper for BackgroundTasks execution that logs outcomes without crashing worker."""
     try:
@@ -255,6 +336,7 @@ async def _run_pipeline_background(
             title_hint=title_hint,
             kindle_email=kindle_email,
             cover_mode=cover_mode,
+            user_id=user_id,
         )
         logger.info("Background send completed: %s", result)
     except Exception:
@@ -268,7 +350,7 @@ async def _run_pipeline_background(
 
 @app.get("/", include_in_schema=False)
 async def index() -> Response:
-    """Serve the timeless E-Ink Send to Kindle web app."""
+    """Serve the timeless E-Ink web app."""
     index_path = STATIC_DIR / "index.html"
     if not index_path.is_file():
         return JSONResponse(
@@ -286,20 +368,53 @@ class LoginRequest(BaseModel):
     api_key: str
 
 
+class AppleAuthRequest(BaseModel):
+    identity_token: str
+    full_name: str | None = None
+    email: str | None = None
+
+
+class GoogleAuthRequest(BaseModel):
+    id_token: str
+
+
+class UpdateProfileRequest(BaseModel):
+    kindle_email: str | None = None
+    display_name: str | None = None
+    onboarding_completed: bool | None = None
+
+
+def _is_https_request(request: Request) -> bool:
+    return (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+
+
 @app.get("/api/auth/status", tags=["web"])
 async def auth_status(
+    authorization: str | None = Header(default=None, alias="Authorization"),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     stk_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Return whether the current browser session is unlocked."""
-    authed = _is_authenticated(settings, x_api_key=x_api_key, session_cookie=stk_session)
+    """Return whether the current client is authenticated, plus user profile if so."""
+    user = await _resolve_user_from_credentials(
+        settings,
+        authorization=authorization,
+        x_api_key=x_api_key,
+        session_cookie=stk_session,
+    )
     payload: dict[str, Any] = {
-        "authenticated": authed,
+        "authenticated": user is not None,
         "generate_covers": settings.generate_covers,
     }
-    if authed:
-        payload["kindle_email"] = settings.kindle_email
+    if user is not None:
+        sender = settings.effective_sender_email
+        payload["kindle_email"] = user.kindle_email
+        payload["sender_email"] = sender
+        payload["onboarding_completed"] = user.onboarding_completed
+        payload["user"] = user.to_public_dict(sender_email=sender)
     return payload
 
 
@@ -309,7 +424,7 @@ async def auth_login(
     request: Request,
     settings: Settings = Depends(get_settings),
 ) -> JSONResponse:
-    """Validate API_KEY and set an HttpOnly session cookie."""
+    """Validate owner API_KEY passphrase and set an HttpOnly session cookie + JWT."""
     if not settings.api_key:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -322,25 +437,157 @@ async def auth_login(
             detail="Incorrect passphrase.",
         )
 
-    is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").lower() == "https"
-    )
+    store = get_archive_store(settings)
+    profile = await store.get_user_profile(OWNER_UID) or make_owner_profile(settings)
+    session_jwt = issue_session_jwt(profile, settings)
+    sender = settings.effective_sender_email
+
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
         content={
             "authenticated": True,
-            "kindle_email": settings.kindle_email,
+            "token": session_jwt,
+            "kindle_email": profile.kindle_email,
+            "sender_email": sender,
             "generate_covers": settings.generate_covers,
+            "user": profile.to_public_dict(sender_email=sender),
         },
     )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
-        value=_make_session_token(settings.api_key),
+        value=_make_legacy_session_token(settings.api_key),
         max_age=SESSION_COOKIE_MAX_AGE,
         httponly=True,
         samesite="lax",
-        secure=is_https,
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/auth/apple", tags=["auth"])
+async def auth_apple(
+    body: AppleAuthRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> JSONResponse:
+    """Verify a Sign in with Apple identityToken and issue an InkStill session JWT."""
+    try:
+        verified = await verify_apple_identity_token(body.identity_token, settings)
+    except AuthError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+
+    store = get_archive_store(settings)
+    uid = verified["uid"]
+    existing = await store.get_user_profile(uid)
+    email = verified.get("email") or (body.email or "").strip()
+    full_name = (body.full_name or "").strip()
+
+    if existing is None:
+        profile = UserProfile(
+            uid=uid,
+            provider="apple",
+            email=email,
+            display_name=full_name or (email.split("@")[0] if email else "Reader"),
+            kindle_email="",
+            onboarding_completed=False,
+            created_at=now_utc_iso(),
+        )
+        await store.save_user_profile(profile)
+    else:
+        changed = False
+        if email and not existing.email:
+            existing.email = email
+            changed = True
+        if full_name and not existing.display_name:
+            existing.display_name = full_name
+            changed = True
+        if changed:
+            await store.save_user_profile(existing)
+        profile = existing
+
+    token = issue_session_jwt(profile, settings)
+    sender = settings.effective_sender_email
+    response = JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "authenticated": True,
+            "token": token,
+            "sender_email": sender,
+            "user": profile.to_public_dict(sender_email=sender),
+        },
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_COOKIE_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/auth/google", tags=["auth"])
+async def auth_google(
+    body: GoogleAuthRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> JSONResponse:
+    """Verify a Google Sign-In OIDC ID token and issue an InkStill session JWT."""
+    try:
+        verified = await verify_google_identity_token(body.id_token, settings)
+    except AuthError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+
+    store = get_archive_store(settings)
+    uid = verified["uid"]
+    existing = await store.get_user_profile(uid)
+    email = verified.get("email", "")
+    display_name = verified.get("display_name", "")
+
+    if existing is None:
+        profile = UserProfile(
+            uid=uid,
+            provider="google",
+            email=email,
+            display_name=display_name or (email.split("@")[0] if email else "Reader"),
+            kindle_email="",
+            onboarding_completed=False,
+            created_at=now_utc_iso(),
+        )
+        await store.save_user_profile(profile)
+    else:
+        changed = False
+        if email and not existing.email:
+            existing.email = email
+            changed = True
+        if display_name and not existing.display_name:
+            existing.display_name = display_name
+            changed = True
+        if changed:
+            await store.save_user_profile(existing)
+        profile = existing
+
+    token = issue_session_jwt(profile, settings)
+    sender = settings.effective_sender_email
+    response = JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "authenticated": True,
+            "token": token,
+            "sender_email": sender,
+            "user": profile.to_public_dict(sender_email=sender),
+        },
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_COOKIE_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
         path="/",
     )
     return response
@@ -355,7 +602,64 @@ async def auth_logout() -> JSONResponse:
 
 
 # ---------------------------------------------------------------------------
-# System & Archive Endpoints
+# User Profile & Account Management Endpoints
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/me", tags=["account"])
+async def get_me(
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return the authenticated user's profile and sender email for Amazon allowlist setup."""
+    return current_user.to_public_dict(sender_email=settings.effective_sender_email)
+
+
+@app.put("/api/me", tags=["account"])
+async def update_me(
+    body: UpdateProfileRequest,
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Update the authenticated user's @kindle.com address or onboarding state."""
+    if body.kindle_email is not None:
+        cleaned = body.kindle_email.strip()
+        if cleaned and ("@" not in cleaned or "." not in cleaned.split("@")[-1]):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter a valid email address (for example, name@kindle.com).",
+            )
+        current_user.kindle_email = cleaned
+
+    if body.display_name is not None:
+        current_user.display_name = body.display_name.strip()[:80]
+
+    if body.onboarding_completed is not None:
+        current_user.onboarding_completed = body.onboarding_completed
+
+    store = get_archive_store(settings)
+    await store.save_user_profile(current_user)
+    return current_user.to_public_dict(sender_email=settings.effective_sender_email)
+
+
+@app.delete("/api/me", tags=["account"])
+async def delete_me(
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> JSONResponse:
+    """Permanently delete the user's InkStill account and private archive (App Store 5.1.1(v))."""
+    store = get_archive_store(settings)
+    await store.delete_user_account(current_user.uid)
+    response = JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={"deleted": True, "uid": current_user.uid},
+    )
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return response
+
+
+# ---------------------------------------------------------------------------
+# System & Per-User Archive Endpoints
 # ---------------------------------------------------------------------------
 
 
@@ -370,30 +674,28 @@ async def health(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     }
 
 
-@app.get("/api/archive", tags=["archive"], dependencies=[Depends(verify_api_key)])
+@app.get("/api/archive", tags=["archive"])
 async def list_archive(
     limit: int = 100,
+    current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Return newest-first list of sent documents in the archive."""
+    """Return newest-first list of sent documents in the current user's archive."""
     safe_limit = max(1, min(limit, 250))
     store = get_archive_store(settings)
-    items = await store.list_items(limit=safe_limit)
+    items = await store.list_items(limit=safe_limit, user_id=current_user.uid)
     return {"items": items}
 
 
-@app.get(
-    "/api/archive/{item_id}/cover",
-    tags=["archive"],
-    dependencies=[Depends(verify_api_key)],
-)
+@app.get("/api/archive/{item_id}/cover", tags=["archive"])
 async def get_archive_cover(
     item_id: str,
+    current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    """Return the archived 3:4 JPEG cover thumbnail."""
+    """Return the archived 3:4 JPEG cover thumbnail for the current user."""
     store = get_archive_store(settings)
-    cover_bytes = await store.get_cover_bytes(item_id)
+    cover_bytes = await store.get_cover_bytes(item_id, user_id=current_user.uid)
     if not cover_bytes:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cover not found.")
     return Response(
@@ -403,25 +705,24 @@ async def get_archive_cover(
     )
 
 
-@app.get(
-    "/api/archive/{item_id}/epub",
-    tags=["archive"],
-    dependencies=[Depends(verify_api_key)],
-)
+@app.get("/api/archive/{item_id}/epub", tags=["archive"])
 async def get_archive_epub(
     item_id: str,
+    current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    """Download the stored DRM-free .epub file for sharing to XTEINK, Apple Books, or Files."""
+    """Download the stored DRM-free .epub file for sharing to Kindle app, XTEINK, or Files."""
     store = get_archive_store(settings)
-    result = await store.get_epub(item_id)
+    result = await store.get_epub(item_id, user_id=current_user.uid)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="EPUB file not available for this archive entry.",
         )
     epub_bytes, filename = result
-    ascii_fallback = filename.encode("ascii", "ignore").decode("ascii").replace('"', "").strip() or "book.epub"
+    ascii_fallback = (
+        filename.encode("ascii", "ignore").decode("ascii").replace('"', "").strip() or "book.epub"
+    )
     utf8_encoded = quote(filename)
     return Response(
         content=epub_bytes,
@@ -433,29 +734,26 @@ async def get_archive_epub(
     )
 
 
-@app.delete(
-    "/api/archive/{item_id}",
-    tags=["archive"],
-    dependencies=[Depends(verify_api_key)],
-)
+@app.delete("/api/archive/{item_id}", tags=["archive"])
 async def delete_archive_item(
     item_id: str,
+    current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Remove an entry from the web archive (does not delete the copy on your Kindle)."""
+    """Remove an entry from the current user's archive."""
     store = get_archive_store(settings)
-    deleted = await store.delete_item(item_id)
+    deleted = await store.delete_item(item_id, user_id=current_user.uid)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive item not found.")
     return {"deleted": True, "id": item_id}
 
 
 # ---------------------------------------------------------------------------
-# Kindle Send Endpoints (REST + Real-Time SSE Streaming)
+# Kindle / EPUB Send Endpoints (REST + Real-Time SSE Streaming)
 # ---------------------------------------------------------------------------
 
 
-@app.post("/api/send-stream", tags=["web"], dependencies=[Depends(verify_api_key)])
+@app.post("/api/send-stream", tags=["web"])
 async def send_to_kindle_stream(
     url: str | None = Form(default=None),
     text: str | None = Form(default=None),
@@ -463,9 +761,10 @@ async def send_to_kindle_stream(
     title: str | None = Form(default=None),
     kindle_email: str | None = Form(default=None),
     cover: str | None = Form(default=None),
+    current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
-    """Stream real-time progress events while ingesting, sketching the cover, and delivering to Kindle."""
+    """Stream real-time progress events while ingesting, sketching the cover, and delivering."""
     image_bytes: bytes | None = None
     image_content_type: str | None = None
     image_filename: str | None = None
@@ -493,6 +792,8 @@ async def send_to_kindle_stream(
             detail="Provide at least one non-empty field: 'url', 'text', or 'image'.",
         )
 
+    target_email = (clean_kindle_email or current_user.kindle_email or "").strip()
+
     async def event_generator() -> AsyncIterator[str]:
         epub_path: Path | None = None
         try:
@@ -517,7 +818,7 @@ async def send_to_kindle_stream(
                 "stage",
                 {
                     "stage": "formatting",
-                    "message": "Structuring for Kindle…",
+                    "message": "Structuring for E-Ink…",
                     "extraction_method": ingested.extraction_method,
                 },
             )
@@ -568,11 +869,16 @@ async def send_to_kindle_stream(
             )
 
             thumb_b64 = make_cover_thumbnail_b64(cover_bytes)
+            deliver_msg = (
+                "Binding EPUB & delivering to Kindle…"
+                if target_email
+                else "Binding EPUB for your shelf…"
+            )
             yield _sse_event(
                 "cover",
                 {
                     "stage": "delivering",
-                    "message": "Binding EPUB & delivering to Kindle…",
+                    "message": deliver_msg,
                     "cover_embedded": cover_bytes is not None,
                     "cover_data_url": (
                         f"data:image/jpeg;base64,{thumb_b64}" if thumb_b64 else None
@@ -580,7 +886,6 @@ async def send_to_kindle_stream(
                 },
             )
 
-            target_email = (clean_kindle_email or settings.kindle_email).strip()
             epub_path = await asyncio.to_thread(
                 build_epub,
                 doc,
@@ -589,15 +894,22 @@ async def send_to_kindle_stream(
             )
             epub_bytes = await asyncio.to_thread(epub_path.read_bytes)
             epub_filename = epub_path.name
-            await asyncio.to_thread(
-                send_epub_to_kindle,
-                epub_path,
-                settings,
-                subject=doc.title,
-                kindle_email=target_email,
-                delete_after_send=True,
-            )
-            epub_path = None
+
+            delivered_via_email = False
+            if target_email:
+                await asyncio.to_thread(
+                    send_epub_to_kindle,
+                    epub_path,
+                    settings,
+                    subject=doc.title,
+                    kindle_email=target_email,
+                    delete_after_send=True,
+                )
+                epub_path = None
+                delivered_via_email = True
+            else:
+                cleanup_temp_epub(epub_path)
+                epub_path = None
 
             archive_item = create_archive_item(
                 title=doc.title,
@@ -611,20 +923,26 @@ async def send_to_kindle_stream(
                 extraction_method=ingested.extraction_method,
                 cover_embedded=cover_bytes is not None,
                 cover_sketch_idea=doc.cover_sketch_idea,
-                kindle_email=target_email,
+                kindle_email=target_email if delivered_via_email else "",
                 cover_bytes=cover_bytes,
                 epub_filename=epub_filename,
+                user_id=current_user.uid,
             )
-            # Reuse already-encoded thumbnail to avoid re-encoding twice
             if thumb_b64:
                 archive_item.cover_thumb_b64 = thumb_b64
-            archive_item = await _persist_archive_safe(settings, archive_item, epub_bytes=epub_bytes)
+            archive_item = await _persist_archive_safe(
+                settings, archive_item, epub_bytes=epub_bytes, user_id=current_user.uid
+            )
 
             yield _sse_event(
                 "done",
                 {
-                    "status": "sent",
-                    "message": f"Delivered to {target_email}",
+                    "status": "sent" if delivered_via_email else "ready",
+                    "message": (
+                        f"Delivered to {target_email}"
+                        if delivered_via_email
+                        else "EPUB ready — tap Share .epub"
+                    ),
                     "item": archive_item.to_public_dict(),
                     "cover_data_url": (
                         f"data:image/jpeg;base64,{thumb_b64}" if thumb_b64 else None
@@ -652,7 +970,7 @@ async def send_to_kindle_stream(
     )
 
 
-@app.post("/send", tags=["kindle"], dependencies=[Depends(verify_api_key)])
+@app.post("/send", tags=["kindle"])
 async def send_to_kindle(
     background_tasks: BackgroundTasks,
     url: str | None = Form(default=None),
@@ -661,6 +979,7 @@ async def send_to_kindle(
     title: str | None = Form(default=None),
     kindle_email: str | None = Form(default=None),
     cover: str | None = Form(default=None),
+    current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> JSONResponse:
     """Ingest a URL, raw text, or image, build a Kindle EPUB, and email it to Kindle."""
@@ -694,6 +1013,8 @@ async def send_to_kindle(
             detail="Provide at least one non-empty field: 'url', 'text', or 'image'.",
         )
 
+    effective_email = clean_kindle_email or current_user.kindle_email
+
     if not settings.sync_mode:
         background_tasks.add_task(
             _run_pipeline_background,
@@ -704,8 +1025,9 @@ async def send_to_kindle(
             image_content_type=image_content_type,
             image_filename=image_filename,
             title_hint=clean_title,
-            kindle_email=clean_kindle_email,
+            kindle_email=effective_email,
             cover_mode=clean_cover_mode,
+            user_id=current_user.uid,
         )
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
@@ -724,8 +1046,10 @@ async def send_to_kindle(
             image_content_type=image_content_type,
             image_filename=image_filename,
             title_hint=clean_title,
-            kindle_email=clean_kindle_email,
+            kindle_email=effective_email,
             cover_mode=clean_cover_mode,
+            user_id=current_user.uid,
+            allow_epub_only=(current_user.uid != OWNER_UID),
         )
     except IngestionError as exc:
         raise HTTPException(

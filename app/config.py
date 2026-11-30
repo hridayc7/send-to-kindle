@@ -142,6 +142,20 @@ class Settings(BaseSettings):
         description="Optional GCP project ID override for Cloud Firestore.",
     )
 
+    # Multi-user OAuth authentication (Sign in with Apple & Sign in with Google)
+    apple_bundle_id: str = Field(
+        default="com.hridayc.inkpress",
+        description="Expected audience (Bundle ID) for Sign in with Apple identity tokens.",
+    )
+    google_oauth_client_id: str = Field(
+        default="581792670014-5vl81526jv24o4mf0jncn5kvsdu5dmi3.apps.googleusercontent.com",
+        description="Allowed Google OAuth iOS Client ID for Google Sign-In ID tokens.",
+    )
+    jwt_secret: str = Field(
+        default="",
+        description="HMAC secret for signing InkStill session JWTs (falls back to API_KEY).",
+    )
+
     @property
     def effective_gemini_api_key(self) -> str:
         """Return GEMINI_API_KEY or fall back to GOOGLE_API_KEY."""
