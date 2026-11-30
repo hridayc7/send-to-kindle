@@ -12,4 +12,5 @@ cookies.json
 *.epub
 tests
 scripts
+ios
 README.md

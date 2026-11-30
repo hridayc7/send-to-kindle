@@ -1,33 +1,92 @@
-# send-to-kindle
+# InkStill (`send-to-kindle`)
 
-A FastAPI microservice designed for **Google Cloud Run** that turns web articles, X/Twitter threads, pasted text, or screenshots/images into clean, Kindle-friendly `.epub` books using a multimodal LLM and emails them straight to your Kindle.
+A complete **personal E-Ink reading press** — combining a **FastAPI + Cloud Run backend**, an **E-Ink web app**, and a native **iOS / macOS SwiftUI app + Share Extension** — that turns web articles, X/Twitter articles & threads, pasted text, and screenshots into crisp `.epub` books with custom 3:4 AI ink-sketch covers and emails them straight to your Kindle (or exports via **Share .epub**).
+
+---
+
+## Repository Map
+
+```text
+send-to-kindle/
+├── app/                          # FastAPI backend + E-Ink Web App (Google Cloud Run)
+│   ├── main.py                   # API routes, SSE /api/send-stream, Apple/Google/Passphrase auth, /api/me
+│   ├── auth.py                   # Sign in with Apple (JWKS) + Google OIDC verification & session JWTs
+│   ├── archive.py                # Per-user isolated Firestore / SQLite archive & EPUB storage
+│   ├── config.py                 # Pydantic Settings loaded from environment / .env
+│   ├── ingest.py                 # FixTweet (X Articles) + Jina Reader + Playwright fallback + text/image
+│   ├── llm.py                    # Swappable google-genai, litert_lm, and openai structured providers
+│   ├── cover_builder.py          # 2-layer 1500x2000 (3:4) xkcd-inspired monochrome cover generator
+│   ├── epub_builder.py           # Pure-Python Markdown -> EPUB with full-bleed SVG cover & Kindle CSS
+│   ├── mailer.py                 # SMTP STARTTLS (:587) delivery to Kindle + guaranteed temp cleanup
+│   └── static/                   # Timeless E-Ink web app (HTML, CSS, vanilla JS)
+├── ios/                          # InkStill native SwiftUI iOS & macOS App + iOS Share Extension
+│   ├── project.yml               # XcodeGen project definition (com.hridayc.inkpress, Build 2)
+│   ├── SendToKindle.xcodeproj/   # Generated Xcode project
+│   ├── SendToKindle/             # Main SwiftUI app (Views, ViewModels, Services, Models, Theme, Assets)
+│   └── SendToKindleShare/        # Embedded iOS Share Extension (InkStillShare.appex)
+├── scripts/
+│   └── save_x_cookies.py         # Local headed Chromium helper to capture X cookies & X_COOKIES_B64
+├── tests/                        # Pytest unit & integration test suite (61 tests)
+├── Dockerfile                    # Playwright-ready Cloud Run container binding ${PORT:-8000}
+├── .env.example                  # Environment variable template
+├── requirements.txt              # Runtime dependencies
+└── requirements-dev.txt          # Test dependencies
+```
+
+---
+
+## Quick Commands
+
+### Backend (Local & Tests)
+```bash
+.venv/bin/pytest -v
+.venv/bin/uvicorn app.main:app --reload
+```
+
+### Deploy Backend to Google Cloud Run
+```bash
+gcloud run deploy send-to-kindle \
+  --project gen-lang-client-0352763467 \
+  --source . \
+  --region us-west1
+```
+
+### Native iOS / macOS App (`ios/`)
+```bash
+cd ios
+xcodegen generate
+open SendToKindle.xcodeproj
+```
+
+---
 
 ## Architecture
 
 ```text
-iOS Shortcut / curl
-   │  POST /send (X-API-Key, multipart: url | text | image)
+InkStill iOS / macOS / Share Extension / Web App / curl
+   │  Bearer JWT (Apple/Google Sign-In) or X-API-Key
+   │  POST /api/send-stream (SSE) or POST /send
    ▼
-app/main.py (FastAPI)
-   ├── SYNC_MODE=true  (Cloud Run): runs inline -> 200 OK
+app/main.py (FastAPI on Cloud Run)
+   ├── Multi-user isolated Firestore shelves (users/{uid}/archive & users/{uid}/epubs)
+   ├── SYNC_MODE=true  (Cloud Run): runs inline -> 200 OK / SSE stages
    └── SYNC_MODE=false (always-on): BackgroundTasks -> 202 Accepted
    │
    ▼
 app/ingest.py
    ├── image bytes -> passed directly to multimodal LLM
    ├── raw text    -> passed directly to LLM
-   └── url         -> https://r.jina.ai/{url} (httpx)
+   └── url         -> FixTweet API (x.com / twitter.com) or https://r.jina.ai/{url}
                       └─ fallback to headless Playwright (Chromium + cookies.json / X_COOKIES_B64)
-                         for x.com / twitter.com or failed / short / login-wall pages
    │
    ▼
 app/llm.py (Swappable via LLM_PROVIDER)
-   ├── google-genai (default: gemini-3.5-flash-lite, structured JSON, no deprecated temperature)
+   ├── gemini (default: gemini-3.5-flash-lite, structured JSON)
    ├── litert_lm    (on-device .litertlm bundle or `litert-lm serve`)
    └── openai       (OpenAI structured outputs + vision)
    │  -> { title, author, category, cover_sketch_idea, markdown_body }
    ▼
-app/cover_builder.py (2-Layer "Anti-Slop" Cover @ 1600x2560, pure #FFFFFF)
+app/cover_builder.py (2-Layer "Anti-Slop" Cover @ 1500x2000 3:4, pure #FFFFFF)
    ├── Layer 1 (AI, optional): google-genai (`COVER_IMAGE_MODEL=gemini-nano-banana-2.1`)
    │      draws ONLY a wordless xkcd-style black fine-liner spot sketch -> high-contrast ink post-process
    └── Layer 2 (Pillow): deterministic eyebrow, serif title, italic author, footer rule, monochrome source mark
@@ -35,32 +94,12 @@ app/cover_builder.py (2-Layer "Anti-Slop" Cover @ 1600x2560, pure #FFFFFF)
    │
    ▼
 app/epub_builder.py
-   └── markdown (fenced_code, tables, smarty) + ebooklib + Kindle-friendly CSS + embedded cover.jpg (no pandoc)
+   └── markdown (fenced_code, tables, smarty) + ebooklib + full-bleed SVG cover.xhtml + Kindle CSS
    │
    ▼
-app/mailer.py
-   └── smtplib STARTTLS (:587) -> KINDLE_EMAIL (e.g. hridayc_KDCMPX@kindle.com)
-       + guaranteed temporary .epub cleanup
-```
-
-## Project Layout
-
-```text
-app/
-├── main.py           # FastAPI app: GET /health, POST /send, X-API-Key auth, SYNC_MODE
-├── config.py         # Pydantic Settings loaded from environment / .env
-├── ingest.py         # Jina Reader + Playwright fallback + X cookie loader + text/image ingest
-├── llm.py            # Swappable google-genai, litert_lm, and openai providers
-├── cover_builder.py  # 2-layer black-and-white xkcd-inspired 1600x2560 Pillow cover generator
-├── epub_builder.py   # Pure-Python Markdown -> EPUB with Kindle CSS & cover.jpg (no pandoc)
-└── mailer.py         # SMTP TLS (:587) delivery to Kindle + guaranteed temp file cleanup
-scripts/
-└── save_x_cookies.py  # Local headed Chromium helper to capture X cookies & X_COOKIES_B64
-tests/                 # Pytest unit & integration test suite
-Dockerfile             # Playwright-ready container with Liberation/DejaVu fonts binding ${PORT:-8000}
-.env.example           # Environment variable template
-requirements.txt       # Runtime dependencies
-requirements-dev.txt   # Test dependencies (pytest, pytest-asyncio)
+app/mailer.py + app/archive.py
+   ├── Saves EPUB & cover to user's Firestore shelf (available via Share .epub / download)
+   └── Optional SMTP STARTTLS (:587) -> user's @kindle.com address + guaranteed temp cleanup
 ```
 
 ---

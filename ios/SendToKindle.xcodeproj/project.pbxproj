@@ -1,0 +1,579 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		075E028F49CC496E1960FBAB /* KindleModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11E41C129A70EF3A5DF3454 /* KindleModels.swift */; };
+		0CAD18C60CD87CFD08095592 /* KindleOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */; };
+		1BD633D24A083FFDE6C09EAD /* KindleAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A35A2334CF4A51B4FB1528 /* KindleAPIClient.swift */; };
+		281375F4155AFFCDD8278030 /* KindleAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A35A2334CF4A51B4FB1528 /* KindleAPIClient.swift */; };
+		2B09508881BA2F68EAF71DB9 /* PassphraseGateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78CD803EC94092CCD919FE69 /* PassphraseGateView.swift */; };
+		33E9F16C85509428675EF1A5 /* KindleModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11E41C129A70EF3A5DF3454 /* KindleModels.swift */; };
+		3769676F290343A9B59A95EC /* SettingsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA69AF9AD88D69CCA186DE46 /* SettingsSheetView.swift */; };
+		3D5B668C1AA156DFA99AC2CF /* OAuthCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F3D4CC1D8EA3EA765834867 /* OAuthCoordinator.swift */; };
+		42633D4885448294DD8718CF /* SendToKindleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87F9D181926E94F890AD29F8 /* SendToKindleApp.swift */; };
+		5A15153FEA4B39D6B886499B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F66EB2B386485B3F1344DC2 /* ContentView.swift */; };
+		680F6EF3CCA8A8EE3E96DE26 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4927E4E2926F5446F006104E /* Assets.xcassets */; };
+		68C3D7FBC6AC1469A1113EB5 /* EInkTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F433C777A8ED0BC50167A597 /* EInkTheme.swift */; };
+		81BB553413F66ADDF88FCA50 /* PressViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EAAC49FE1FB9F4726D77E49 /* PressViewModel.swift */; };
+		874373897B43A0D05601301E /* LivePressStageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 902B8C59DDCAA5585407C8DF /* LivePressStageView.swift */; };
+		A0CDBABC7CE2C9C721A52750 /* EInkTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F433C777A8ED0BC50167A597 /* EInkTheme.swift */; };
+		A5FDA6E2C5ADA8167A412F32 /* BookDetailSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 600A9B111C1010856ABA6441 /* BookDetailSheetView.swift */; };
+		B1B00C8C9F0F1CA292DC866B /* ArchiveGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51B1B04F3EB32A8921D5CE9C /* ArchiveGalleryView.swift */; };
+		BDE5317F8C9EC44EF6177CF1 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */; };
+		E49ACEC2C5A735D27ED4F88B /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2670AFACB53BE781D88FC21F /* ShareViewController.swift */; };
+		E9C663A3368BA7D9D3756EFB /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */; };
+		EA843622B1E39542952B67B4 /* SendToKindleShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2754F49C4C880407E2F22612 /* SendToKindleShare.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F079EE83BBC31B400A7F3820 /* HeroSendBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E4922C72B8BEFB89AC2675C /* HeroSendBarView.swift */; };
+		FDF4BCF8784547502ABD5BEB /* ShareExtensionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D54E86FD38B79468CC286625 /* ShareExtensionView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D1353372C088431F1C907A0D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E9DC1B00DC77DA1B2367F720 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 138AE0A119CDDF4B90CCE69D;
+			remoteInfo = SendToKindleShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		18D38A4793FF017E1456C364 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				EA843622B1E39542952B67B4 /* SendToKindleShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0EAAC49FE1FB9F4726D77E49 /* PressViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PressViewModel.swift; sourceTree = "<group>"; };
+		1E4922C72B8BEFB89AC2675C /* HeroSendBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeroSendBarView.swift; sourceTree = "<group>"; };
+		2670AFACB53BE781D88FC21F /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		272ABE7909DE25E39A3AB211 /* SendToKindle.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SendToKindle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2754F49C4C880407E2F22612 /* SendToKindleShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SendToKindleShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4927E4E2926F5446F006104E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		51B1B04F3EB32A8921D5CE9C /* ArchiveGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveGalleryView.swift; sourceTree = "<group>"; };
+		600A9B111C1010856ABA6441 /* BookDetailSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDetailSheetView.swift; sourceTree = "<group>"; };
+		78CD803EC94092CCD919FE69 /* PassphraseGateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassphraseGateView.swift; sourceTree = "<group>"; };
+		7F66EB2B386485B3F1344DC2 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		87F9D181926E94F890AD29F8 /* SendToKindleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendToKindleApp.swift; sourceTree = "<group>"; };
+		902B8C59DDCAA5585407C8DF /* LivePressStageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePressStageView.swift; sourceTree = "<group>"; };
+		9F3D4CC1D8EA3EA765834867 /* OAuthCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthCoordinator.swift; sourceTree = "<group>"; };
+		B1A35A2334CF4A51B4FB1528 /* KindleAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KindleAPIClient.swift; sourceTree = "<group>"; };
+		B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KindleOnboardingView.swift; sourceTree = "<group>"; };
+		D54E86FD38B79468CC286625 /* ShareExtensionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionView.swift; sourceTree = "<group>"; };
+		E11E41C129A70EF3A5DF3454 /* KindleModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KindleModels.swift; sourceTree = "<group>"; };
+		F433C777A8ED0BC50167A597 /* EInkTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EInkTheme.swift; sourceTree = "<group>"; };
+		FA69AF9AD88D69CCA186DE46 /* SettingsSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheetView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		66B7CBC3A32927226DF38611 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */,
+				B1A35A2334CF4A51B4FB1528 /* KindleAPIClient.swift */,
+				9F3D4CC1D8EA3EA765834867 /* OAuthCoordinator.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		6B7CEBA0CD0AF9877B94F03A /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				51B1B04F3EB32A8921D5CE9C /* ArchiveGalleryView.swift */,
+				600A9B111C1010856ABA6441 /* BookDetailSheetView.swift */,
+				7F66EB2B386485B3F1344DC2 /* ContentView.swift */,
+				1E4922C72B8BEFB89AC2675C /* HeroSendBarView.swift */,
+				C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */,
+				902B8C59DDCAA5585407C8DF /* LivePressStageView.swift */,
+				78CD803EC94092CCD919FE69 /* PassphraseGateView.swift */,
+				FA69AF9AD88D69CCA186DE46 /* SettingsSheetView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		CA70D1387483BBD31A3D60C5 /* SendToKindle */ = {
+			isa = PBXGroup;
+			children = (
+				4927E4E2926F5446F006104E /* Assets.xcassets */,
+				87F9D181926E94F890AD29F8 /* SendToKindleApp.swift */,
+				D502509F294D8A13A4FE111F /* Models */,
+				66B7CBC3A32927226DF38611 /* Services */,
+				F4F7C3E5B8D1CCB2BBD087E2 /* Theme */,
+				D402240FDBAAC5BA3A9EF014 /* ViewModels */,
+				6B7CEBA0CD0AF9877B94F03A /* Views */,
+			);
+			path = SendToKindle;
+			sourceTree = "<group>";
+		};
+		D402240FDBAAC5BA3A9EF014 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				0EAAC49FE1FB9F4726D77E49 /* PressViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		D502509F294D8A13A4FE111F /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				E11E41C129A70EF3A5DF3454 /* KindleModels.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		DFC095CDCEF22EB9683AFF56 = {
+			isa = PBXGroup;
+			children = (
+				CA70D1387483BBD31A3D60C5 /* SendToKindle */,
+				F416EC61ED0D2FA97627FD5C /* SendToKindleShare */,
+				FD4AF2FBC157D9989392A689 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F416EC61ED0D2FA97627FD5C /* SendToKindleShare */ = {
+			isa = PBXGroup;
+			children = (
+				D54E86FD38B79468CC286625 /* ShareExtensionView.swift */,
+				2670AFACB53BE781D88FC21F /* ShareViewController.swift */,
+			);
+			path = SendToKindleShare;
+			sourceTree = "<group>";
+		};
+		F4F7C3E5B8D1CCB2BBD087E2 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				F433C777A8ED0BC50167A597 /* EInkTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		FD4AF2FBC157D9989392A689 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				272ABE7909DE25E39A3AB211 /* SendToKindle.app */,
+				2754F49C4C880407E2F22612 /* SendToKindleShare.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		138AE0A119CDDF4B90CCE69D /* SendToKindleShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4843598834B19DEA9CCBD292 /* Build configuration list for PBXNativeTarget "SendToKindleShare" */;
+			buildPhases = (
+				B626D3FF06C09DD7AF4A79F5 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SendToKindleShare;
+			packageProductDependencies = (
+			);
+			productName = SendToKindleShare;
+			productReference = 2754F49C4C880407E2F22612 /* SendToKindleShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		BE8118C387049F1358E4FD3C /* SendToKindle */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7902BCD363EE4D60C6FC2869 /* Build configuration list for PBXNativeTarget "SendToKindle" */;
+			buildPhases = (
+				56FC5B2D2FC5169E9834837B /* Sources */,
+				07F00A9EE2BD39DBBDB9BFA4 /* Resources */,
+				18D38A4793FF017E1456C364 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4B2B1EF5D1B01B2297A89E2D /* PBXTargetDependency */,
+			);
+			name = SendToKindle;
+			packageProductDependencies = (
+			);
+			productName = SendToKindle;
+			productReference = 272ABE7909DE25E39A3AB211 /* SendToKindle.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E9DC1B00DC77DA1B2367F720 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					138AE0A119CDDF4B90CCE69D = {
+						DevelopmentTeam = 5D9A7BCSZ6;
+						ProvisioningStyle = Automatic;
+					};
+					BE8118C387049F1358E4FD3C = {
+						DevelopmentTeam = 5D9A7BCSZ6;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = CBC1E70884259B9729624C12 /* Build configuration list for PBXProject "SendToKindle" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = DFC095CDCEF22EB9683AFF56;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FD4AF2FBC157D9989392A689 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				BE8118C387049F1358E4FD3C /* SendToKindle */,
+				138AE0A119CDDF4B90CCE69D /* SendToKindleShare */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		07F00A9EE2BD39DBBDB9BFA4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				680F6EF3CCA8A8EE3E96DE26 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		56FC5B2D2FC5169E9834837B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1B00C8C9F0F1CA292DC866B /* ArchiveGalleryView.swift in Sources */,
+				A5FDA6E2C5ADA8167A412F32 /* BookDetailSheetView.swift in Sources */,
+				5A15153FEA4B39D6B886499B /* ContentView.swift in Sources */,
+				A0CDBABC7CE2C9C721A52750 /* EInkTheme.swift in Sources */,
+				F079EE83BBC31B400A7F3820 /* HeroSendBarView.swift in Sources */,
+				E9C663A3368BA7D9D3756EFB /* KeychainStore.swift in Sources */,
+				1BD633D24A083FFDE6C09EAD /* KindleAPIClient.swift in Sources */,
+				33E9F16C85509428675EF1A5 /* KindleModels.swift in Sources */,
+				0CAD18C60CD87CFD08095592 /* KindleOnboardingView.swift in Sources */,
+				874373897B43A0D05601301E /* LivePressStageView.swift in Sources */,
+				3D5B668C1AA156DFA99AC2CF /* OAuthCoordinator.swift in Sources */,
+				2B09508881BA2F68EAF71DB9 /* PassphraseGateView.swift in Sources */,
+				81BB553413F66ADDF88FCA50 /* PressViewModel.swift in Sources */,
+				42633D4885448294DD8718CF /* SendToKindleApp.swift in Sources */,
+				3769676F290343A9B59A95EC /* SettingsSheetView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B626D3FF06C09DD7AF4A79F5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				68C3D7FBC6AC1469A1113EB5 /* EInkTheme.swift in Sources */,
+				BDE5317F8C9EC44EF6177CF1 /* KeychainStore.swift in Sources */,
+				281375F4155AFFCDD8278030 /* KindleAPIClient.swift in Sources */,
+				075E028F49CC496E1960FBAB /* KindleModels.swift in Sources */,
+				FDF4BCF8784547502ABD5BEB /* ShareExtensionView.swift in Sources */,
+				E49ACEC2C5A735D27ED4F88B /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4B2B1EF5D1B01B2297A89E2D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 138AE0A119CDDF4B90CCE69D /* SendToKindleShare */;
+			targetProxy = D1353372C088431F1C907A0D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		520068710756210C9FA3B479 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SendToKindleShare/InkStillShare.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SendToKindleShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hridayc.inkpress.ShareExtension;
+				PRODUCT_NAME = InkStillShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		54F28D48B31468D2FC7BBCC0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 2;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 5D9A7BCSZ6;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.10;
+			};
+			name = Debug;
+		};
+		8B51A155FB5C42B2CAC33E1B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = SendToKindle/InkStill.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = SendToKindle/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = InkStill;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hridayc.inkpress;
+				PRODUCT_NAME = InkStill;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D9C34D68CCECCAF281F91669 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SendToKindleShare/InkStillShare.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SendToKindleShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hridayc.inkpress.ShareExtension;
+				PRODUCT_NAME = InkStillShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F86701F1E0F855E5A57915AB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 2;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 5D9A7BCSZ6;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.10;
+			};
+			name = Release;
+		};
+		FCFD8C5CFB6F730D9392843F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = SendToKindle/InkStill.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = SendToKindle/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = InkStill;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hridayc.inkpress;
+				PRODUCT_NAME = InkStill;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4843598834B19DEA9CCBD292 /* Build configuration list for PBXNativeTarget "SendToKindleShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D9C34D68CCECCAF281F91669 /* Debug */,
+				520068710756210C9FA3B479 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7902BCD363EE4D60C6FC2869 /* Build configuration list for PBXNativeTarget "SendToKindle" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FCFD8C5CFB6F730D9392843F /* Debug */,
+				8B51A155FB5C42B2CAC33E1B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CBC1E70884259B9729624C12 /* Build configuration list for PBXProject "SendToKindle" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				54F28D48B31468D2FC7BBCC0 /* Debug */,
+				F86701F1E0F855E5A57915AB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E9DC1B00DC77DA1B2367F720 /* Project object */;
+}

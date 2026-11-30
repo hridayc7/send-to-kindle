@@ -18,7 +18,12 @@ build/
 cookies.json
 *.epub
 
-# OS / IDE
+# OS / IDE / Xcode
 .DS_Store
 .vscode/
 .idea/
+xcuserdata/
+*.xcuserdatad
+DerivedData/
+*.xcarchive
+*.ipa
