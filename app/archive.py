@@ -29,6 +29,53 @@ OWNER_UID = "owner"
 
 
 @dataclass
+class PressJob:
+    """Async fire-and-forget press job state stored in Firestore or memory."""
+
+    id: str
+    user_id: str
+    status: str = "queued"  # queued | running | done | failed
+    stage: str = "ingesting"  # ingesting | formatting | sketching | delivering
+    progress: float = 0.08
+    headline: str = "Queued in InkStill Press…"
+    title: str = ""
+    author: str = ""
+    source_url: str | None = None
+    raw_text: str | None = None
+    image_b64: str | None = None
+    image_content_type: str | None = None
+    image_filename: str | None = None
+    title_hint: str | None = None
+    kindle_email: str = ""
+    cover_mode: str = "sketch"
+    live_activity_token: str = ""
+    apns_device_token: str = ""
+    error_detail: str = ""
+    item_id: str = ""
+    item_dict: dict[str, Any] | None = None
+    created_at: str = ""
+    updated_at: str = ""
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {
+            "job_id": self.id,
+            "status": self.status,
+            "stage": self.stage,
+            "progress": self.progress,
+            "headline": self.headline,
+            "title": self.title,
+            "author": self.author,
+            "source_url": self.source_url,
+            "cover_mode": self.cover_mode,
+            "error_detail": self.error_detail,
+            "item_id": self.item_id,
+            "item": self.item_dict,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+
+@dataclass
 class ArchiveItem:
     """Metadata and optional 3:4 JPEG cover thumbnail for a sent Kindle/EPUB document."""
 
@@ -196,6 +243,18 @@ class ArchiveStore(ABC):
     async def refund_quota(self, profile: UserProfile) -> None:
         """Refund 1 send slot when a request fails before generating a book."""
 
+    @abstractmethod
+    async def save_job(self, job: PressJob) -> PressJob:
+        """Create or update an async PressJob."""
+
+    @abstractmethod
+    async def get_job(self, job_id: str) -> PressJob | None:
+        """Load a PressJob by ID."""
+
+    @abstractmethod
+    async def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        """List recent PressJobs for a user (newest first)."""
+
 
 class NullArchiveStore(ArchiveStore):
     """No-op store when ARCHIVE_BACKEND=none."""
@@ -239,6 +298,15 @@ class NullArchiveStore(ArchiveStore):
     async def refund_quota(self, profile: UserProfile) -> None:
         return None
 
+    async def save_job(self, job: PressJob) -> PressJob:
+        return job
+
+    async def get_job(self, job_id: str) -> PressJob | None:
+        return None
+
+    async def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        return []
+
 
 class MemoryArchiveStore(ArchiveStore):
     """Thread-safe in-memory per-user archive & profile store for local dev and tests."""
@@ -249,6 +317,7 @@ class MemoryArchiveStore(ArchiveStore):
         self._epubs: dict[str, dict[str, tuple[bytes, str]]] = {}
         self._users: dict[str, UserProfile] = {}
         self._global_daily: dict[str, int] = {}
+        self._jobs: dict[str, PressJob] = {}
 
     async def save_item(
         self,
@@ -375,12 +444,28 @@ class MemoryArchiveStore(ArchiveStore):
             profile.monthly_used = stored.monthly_used
             profile.total_books = stored.total_books
 
+    async def save_job(self, job: PressJob) -> PressJob:
+        with self._lock:
+            self._jobs[job.id] = job
+        return job
+
+    async def get_job(self, job_id: str) -> PressJob | None:
+        with self._lock:
+            return self._jobs.get(job_id)
+
+    async def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        with self._lock:
+            matching = [j for j in self._jobs.values() if j.user_id == user_id]
+            ordered = sorted(matching, key=lambda x: x.created_at, reverse=True)[:limit]
+        return [j.to_public_dict() for j in ordered]
+
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
             self._epubs.clear()
             self._users.clear()
             self._global_daily.clear()
+            self._jobs.clear()
 
 
 class FirestoreArchiveStore(ArchiveStore):
@@ -535,6 +620,8 @@ class FirestoreArchiveStore(ArchiveStore):
             monthly_used=int(d.get("monthly_used") or 0),
             monthly_key=str(d.get("monthly_key") or ""),
             total_books=int(d.get("total_books") or 0),
+            apns_device_token=str(d.get("apns_device_token") or ""),
+            live_activity_start_token=str(d.get("live_activity_start_token") or ""),
         )
 
     def _save_user_sync(self, profile: UserProfile) -> UserProfile:
@@ -669,8 +756,68 @@ class FirestoreArchiveStore(ArchiveStore):
     ) -> tuple[bool, str | None, dict[str, Any]]:
         return await asyncio.to_thread(self._check_and_consume_quota_sync, profile, settings)
 
+    def _jobs_col(self) -> Any:
+        return self._client.collection("press_jobs")
+
+    def _doc_to_job(self, doc_id: str, d: dict[str, Any]) -> PressJob:
+        return PressJob(
+            id=str(d.get("id") or doc_id),
+            user_id=str(d.get("user_id") or OWNER_UID),
+            status=str(d.get("status") or "queued"),
+            stage=str(d.get("stage") or "ingesting"),
+            progress=float(d.get("progress") or 0.0),
+            headline=str(d.get("headline") or ""),
+            title=str(d.get("title") or ""),
+            author=str(d.get("author") or ""),
+            source_url=d.get("source_url"),
+            raw_text=d.get("raw_text"),
+            image_b64=d.get("image_b64"),
+            image_content_type=d.get("image_content_type"),
+            image_filename=d.get("image_filename"),
+            title_hint=d.get("title_hint"),
+            kindle_email=str(d.get("kindle_email") or ""),
+            cover_mode=str(d.get("cover_mode") or "sketch"),
+            live_activity_token=str(d.get("live_activity_token") or ""),
+            apns_device_token=str(d.get("apns_device_token") or ""),
+            error_detail=str(d.get("error_detail") or ""),
+            item_id=str(d.get("item_id") or ""),
+            item_dict=d.get("item_dict"),
+            created_at=str(d.get("created_at") or ""),
+            updated_at=str(d.get("updated_at") or ""),
+        )
+
+    def _save_job_sync(self, job: PressJob) -> PressJob:
+        payload = asdict(job)
+        # Never exceed Firestore 1 MiB limit if raw_text/image_b64 is huge once finished
+        if job.status in {"done", "failed"}:
+            payload["raw_text"] = None
+            payload["image_b64"] = None
+        self._jobs_col().document(job.id).set(payload, merge=True)
+        return job
+
+    def _get_job_sync(self, job_id: str) -> PressJob | None:
+        snap = self._jobs_col().document(job_id).get()
+        if not snap.exists:
+            return None
+        return self._doc_to_job(snap.id, snap.to_dict() or {})
+
+    def _list_jobs_sync(self, user_id: str, limit: int) -> list[dict[str, Any]]:
+        query = self._jobs_col().where("user_id", "==", user_id).limit(limit * 2)
+        jobs = [self._doc_to_job(s.id, s.to_dict() or {}) for s in query.stream()]
+        jobs.sort(key=lambda x: x.created_at, reverse=True)
+        return [j.to_public_dict() for j in jobs[:limit]]
+
     async def refund_quota(self, profile: UserProfile) -> None:
         await asyncio.to_thread(self._refund_quota_sync, profile)
+
+    async def save_job(self, job: PressJob) -> PressJob:
+        return await asyncio.to_thread(self._save_job_sync, job)
+
+    async def get_job(self, job_id: str) -> PressJob | None:
+        return await asyncio.to_thread(self._get_job_sync, job_id)
+
+    async def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._list_jobs_sync, user_id, limit)
 
 
 _store_lock = threading.Lock()

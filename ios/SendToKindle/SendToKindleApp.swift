@@ -2,6 +2,10 @@ import SwiftUI
 
 @main
 struct SendToKindleApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(InkStillAppDelegate.self) var appDelegate
+    #endif
+
     var body: some Scene {
         WindowGroup {
             ContentView()

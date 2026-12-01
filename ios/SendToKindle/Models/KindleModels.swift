@@ -462,3 +462,54 @@ enum SendStreamEvent: Sendable {
     case done(DonePayload)
     case error(String)
 }
+
+// MARK: - Fire-and-Forget Async Press Jobs
+
+struct PressJobResponse: Decodable, Sendable {
+    let jobID: String
+    let status: String
+    let stage: String
+    let progress: Double
+    let headline: String
+    let title: String
+    let author: String
+    let sourceURL: String?
+    let coverMode: String?
+    let errorDetail: String
+    let itemID: String
+    let item: ArchiveItem?
+    let usage: UsageQuota?
+
+    enum CodingKeys: String, CodingKey {
+        case jobID = "job_id"
+        case status
+        case stage
+        case progress
+        case headline
+        case title
+        case author
+        case sourceURL = "source_url"
+        case coverMode = "cover_mode"
+        case errorDetail = "error_detail"
+        case itemID = "item_id"
+        case item
+        case usage
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        jobID = try c.decode(String.self, forKey: .jobID)
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "queued"
+        stage = try c.decodeIfPresent(String.self, forKey: .stage) ?? "ingesting"
+        progress = try c.decodeIfPresent(Double.self, forKey: .progress) ?? 0.1
+        headline = try c.decodeIfPresent(String.self, forKey: .headline) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        author = try c.decodeIfPresent(String.self, forKey: .author) ?? ""
+        sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL)
+        coverMode = try c.decodeIfPresent(String.self, forKey: .coverMode)
+        errorDetail = try c.decodeIfPresent(String.self, forKey: .errorDetail) ?? ""
+        itemID = try c.decodeIfPresent(String.self, forKey: .itemID) ?? ""
+        item = try c.decodeIfPresent(ArchiveItem.self, forKey: .item)
+        usage = try c.decodeIfPresent(UsageQuota.self, forKey: .usage)
+    }
+}

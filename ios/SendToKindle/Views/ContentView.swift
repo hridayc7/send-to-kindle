@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var vm = PressViewModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -59,6 +60,19 @@ struct ContentView: View {
         }
         .task {
             await vm.bootstrap()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active && vm.isUnlocked && !vm.needsOnboarding {
+                Task {
+                    await vm.loadArchive()
+                    await vm.refreshProfile()
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .inkStillOpenItem)) { notif in
+            if let itemID = notif.userInfo?["item_id"] as? String {
+                Task { await vm.openBookByID(itemID) }
+            }
         }
         .preferredColorScheme(.light)
     }

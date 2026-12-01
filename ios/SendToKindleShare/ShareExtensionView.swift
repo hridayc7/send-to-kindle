@@ -140,68 +140,28 @@ final class ShareExtensionModel {
 
         startTimer()
 
-        let stream = client.sendStream(
-            baseURL: serverBaseURL,
-            credential: credential,
-            urlString: urlStr,
-            text: textStr,
-            imageData: imgData,
-            imageFilename: imgName,
-            imageMimeType: imgData != nil ? "image/jpeg" : nil,
-            titleHint: nil,
-            coverMode: coverMode
-        )
-
         do {
-            for try await event in stream {
-                switch event {
-                case .stage(let p):
-                    if let raw = p.stage, let st = PipelineStage(rawValue: raw) {
-                        setActive(st)
-                        if let msg = p.message {
-                            headline = msg
-                            stepDetails[st] = msg
-                        }
-                    }
-                    if let method = p.extractionMethod, !method.isEmpty {
-                        stepDetails[.ingesting] = "Extracted via \(method)"
-                    }
-                case .metadata(let p):
-                    let cat = (p.category ?? "ARTICLE").uppercased()
-                    let mins = p.readMinutes ?? 1
-                    draftEyebrow = "\(cat) · \(mins) MIN READ"
-                    draftTitle = p.title ?? "Untitled"
-                    draftAuthor = p.author ?? "Unknown"
-                    if let idea = p.coverSketchIdea, !idea.isEmpty, coverMode.usesAIArt {
-                        draftSketchIdea = idea
-                    }
-                    stepDetails[.formatting] = "\(mins) min read · \(cat)"
-                    let next = PipelineStage(rawValue: p.stage ?? "sketching") ?? .sketching
-                    setActive(next)
-                    headline = p.message ?? "Sketching cover…"
-                case .cover(let p):
-                    if let data = p.decodedCoverData {
-                        liveCoverData = data
-                        stepDetails[.sketching] = "3:4 cover ready"
-                    }
-                    setActive(.delivering)
-                    headline = p.message ?? "Binding EPUB & delivering…"
-                case .done(let p):
-                    stopTimer()
-                    completedStages = Set(PipelineStage.allCases)
-                    isDelivered = true
-                    deliveredItem = p.item
-                    headline = p.item?.title ?? "Delivered to Kindle"
-                    if let data = p.decodedCoverData {
-                        liveCoverData = data
-                    }
-                    stepDetails[.delivering] = p.message ?? "Delivered to Kindle"
-                case .error(let detail):
-                    stopTimer()
-                    sendError = detail
-                    headline = "Delivery failed"
-                }
-            }
+            // Fire-and-forget: returns 202 in <200ms — Cloud Tasks + APNs handle the rest!
+            let queued = try await client.submitAsyncJob(
+                baseURL: serverBaseURL,
+                credential: credential,
+                urlString: urlStr,
+                text: textStr,
+                imageData: imgData,
+                imageFilename: imgName,
+                imageMimeType: imgData != nil ? "image/jpeg" : nil,
+                titleHint: nil,
+                coverMode: coverMode
+            )
+            stopTimer()
+            completedStages = Set(PipelineStage.allCases)
+            isDelivered = true
+            draftTitle = queued.title.isEmpty ? "Queued in InkStill Press" : queued.title
+            headline = "Queued ✓ — Safe to close!"
+            stepDetails[.ingesting] = "Accepted by InkStill Press"
+            stepDetails[.formatting] = "Gemini 3.8 Flash typesetting in cloud"
+            stepDetails[.sketching] = coverMode == .none ? "Skipped" : "Generating \(coverMode.displayTitle) cover"
+            stepDetails[.delivering] = "Watch your Dynamic Island & notifications!"
         } catch KindleAPIError.unauthorized {
             stopTimer()
             KeychainStore.clearAllCredentials()

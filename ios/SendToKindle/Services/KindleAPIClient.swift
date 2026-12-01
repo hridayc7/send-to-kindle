@@ -182,6 +182,109 @@ final class KindleAPIClient: Sendable {
         }
     }
 
+    // MARK: - Push Registration & Fire-and-Forget Async Jobs
+
+    func registerDeviceTokens(
+        baseURL: String,
+        credential: AuthCredential,
+        deviceToken: String? = nil,
+        liveActivityStartToken: String? = nil
+    ) async throws {
+        let url = try makeURL(baseURL: baseURL, path: "/api/devices/register")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        credential.apply(to: &req)
+
+        var payload: [String: Any] = [:]
+        if let deviceToken, !deviceToken.isEmpty {
+            payload["apns_device_token"] = deviceToken
+        }
+        if let liveActivityStartToken, !liveActivityStartToken.isEmpty {
+            payload["live_activity_start_token"] = liveActivityStartToken
+        }
+        guard !payload.isEmpty else { return }
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await session.data(for: req)
+    }
+
+    func submitAsyncJob(
+        baseURL: String,
+        credential: AuthCredential,
+        urlString: String?,
+        text: String?,
+        imageData: Data?,
+        imageFilename: String?,
+        imageMimeType: String?,
+        titleHint: String?,
+        coverMode: CoverMode
+    ) async throws -> PressJobResponse {
+        let url = try makeURL(baseURL: baseURL, path: "/api/jobs")
+        let boundary = "InkStillJob-\(UUID().uuidString)"
+        let body = buildMultipartBody(
+            boundary: boundary,
+            urlString: urlString,
+            text: text,
+            imageData: imageData,
+            imageFilename: imageFilename,
+            imageMimeType: imageMimeType,
+            titleHint: titleHint,
+            coverMode: coverMode
+        )
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        credential.apply(to: &req)
+        req.httpBody = body
+
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw KindleAPIError.serverError("No response from server.")
+        }
+        if http.statusCode == 401 { throw KindleAPIError.unauthorized }
+        guard (200...299).contains(http.statusCode) else {
+            throw KindleAPIError.serverError(decodeDetail(from: data) ?? "Could not queue press job (HTTP \(http.statusCode)).")
+        }
+        return try JSONDecoder().decode(PressJobResponse.self, from: data)
+    }
+
+    func attachLiveActivityToken(
+        baseURL: String,
+        credential: AuthCredential,
+        jobID: String,
+        token: String
+    ) async throws {
+        let url = try makeURL(baseURL: baseURL, path: "/api/jobs/\(jobID)/activity-token")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        credential.apply(to: &req)
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["live_activity_token": token])
+        _ = try await session.data(for: req)
+    }
+
+    func fetchJobStatus(
+        baseURL: String,
+        credential: AuthCredential,
+        jobID: String
+    ) async throws -> PressJobResponse {
+        let url = try makeURL(baseURL: baseURL, path: "/api/jobs/\(jobID)")
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        credential.apply(to: &req)
+
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw KindleAPIError.serverError("No response from server.")
+        }
+        if http.statusCode == 401 { throw KindleAPIError.unauthorized }
+        guard (200...299).contains(http.statusCode) else {
+            throw KindleAPIError.serverError(decodeDetail(from: data) ?? "Could not fetch job status.")
+        }
+        return try JSONDecoder().decode(PressJobResponse.self, from: data)
+    }
+
     // MARK: - Archive Endpoints
 
     func fetchArchive(baseURL: String, credential: AuthCredential, limit: Int = 120) async throws -> [ArchiveItem] {

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -29,9 +31,11 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app.apns import send_live_activity_start
 from app.archive import (
     OWNER_UID,
     ArchiveItem,
+    PressJob,
     create_archive_item,
     get_archive_store,
     make_cover_thumbnail_b64,
@@ -55,7 +59,8 @@ from app.cover_builder import (
     normalize_cover_mode,
 )
 from app.epub_builder import build_epub, format_book_title
-from app.ingest import IngestionError, ingest_content
+from app.ingest import IngestionError, ingest_content, validate_url
+from app.jobs import effective_internal_job_secret, enqueue_press_job, execute_press_job
 from app.llm import LLMError, get_llm_provider
 from app.mailer import MailerError, cleanup_temp_epub, send_epub_to_kindle
 
@@ -408,6 +413,15 @@ class UpdateProfileRequest(BaseModel):
     display_name: str | None = None
     onboarding_completed: bool | None = None
     cover_style: str | None = None
+
+
+class RegisterDeviceRequest(BaseModel):
+    apns_device_token: str | None = None
+    live_activity_start_token: str | None = None
+
+
+class AttachActivityTokenRequest(BaseModel):
+    live_activity_token: str
 
 
 def _is_https_request(request: Request) -> bool:
@@ -1151,3 +1165,234 @@ async def send_to_kindle(
 
     result["usage"] = updated_usage
     return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+# ---------------------------------------------------------------------------
+# Fire-and-Forget Async Press Jobs, Device Registration & Cloud Tasks Worker
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/devices/register", tags=["push"])
+async def register_device_tokens(
+    body: RegisterDeviceRequest,
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Register iOS APNs device token and/or Live Activity Push-to-Start token."""
+    changed = False
+    if body.apns_device_token is not None:
+        token = body.apns_device_token.strip()
+        if token != current_user.apns_device_token:
+            current_user.apns_device_token = token
+            changed = True
+    if body.live_activity_start_token is not None:
+        start_token = body.live_activity_start_token.strip()
+        if start_token != current_user.live_activity_start_token:
+            current_user.live_activity_start_token = start_token
+            changed = True
+
+    if changed:
+        store = get_archive_store(settings)
+        await store.save_user_profile(current_user)
+
+    return {
+        "registered": True,
+        "has_device_token": bool(current_user.apns_device_token),
+        "has_live_activity_start_token": bool(current_user.live_activity_start_token),
+    }
+
+
+@app.post("/api/jobs", tags=["jobs"], status_code=status.HTTP_202_ACCEPTED)
+async def create_press_job(
+    url: str | None = Form(default=None),
+    text: str | None = Form(default=None),
+    image: UploadFile | None = File(default=None),
+    title: str | None = Form(default=None),
+    kindle_email: str | None = Form(default=None),
+    cover: str | None = Form(default=None),
+    live_activity_token: str | None = Form(default=None),
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> JSONResponse:
+    """Accept a fire-and-forget press job, enqueue on Cloud Tasks, and return 202 immediately."""
+    image_bytes: bytes | None = None
+    image_content_type: str | None = None
+    image_filename: str | None = None
+
+    if image is not None:
+        image_bytes = await image.read()
+        image_content_type = image.content_type
+        image_filename = image.filename
+        if not image_bytes:
+            image_bytes = None
+        elif settings.max_image_bytes > 0 and len(image_bytes) > settings.max_image_bytes:
+            max_mb = round(settings.max_image_bytes / (1024 * 1024), 1)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Image exceeds maximum upload size of {max_mb:g} MB.",
+            )
+
+    clean_url = url.strip() if url and url.strip() else None
+    clean_text = text.strip() if text and text.strip() else None
+    clean_title = title.strip() if title and title.strip() else None
+    clean_kindle_email = kindle_email.strip() if kindle_email and kindle_email.strip() else None
+    clean_activity_token = (live_activity_token or "").strip()
+
+    if clean_url:
+        try:
+            clean_url = validate_url(clean_url)
+        except IngestionError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    try:
+        clean_cover_mode = normalize_cover_mode(cover)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if not any([clean_url, clean_text, image_bytes]):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide at least one non-empty field: 'url', 'text', or 'image'.",
+        )
+
+    store = get_archive_store(settings)
+    allowed, quota_error, updated_usage = await store.check_and_consume_quota(current_user, settings)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=quota_error or "Usage limit reached. Please try again later.",
+        )
+
+    effective_cover_pref = clean_cover_mode or (current_user.cover_style or "sketch")
+    target_email = (clean_kindle_email or current_user.kindle_email or "").strip()
+
+    # For Firestore job document safety, cap inline raw text / image payload
+    stored_text = clean_text[: settings.max_input_chars] if clean_text else None
+    stored_image_b64 = (
+        base64.b64encode(image_bytes).decode("ascii")
+        if image_bytes and len(image_bytes) <= 650_000
+        else None
+    )
+    if image_bytes and stored_image_b64 is None:
+        # Downscale oversized screenshot cleanly so it fits inside Firestore job doc (< 650 KB)
+        from PIL import Image as PILImage
+        import io as _io
+
+        with PILImage.open(_io.BytesIO(image_bytes)) as img:
+            rgb = img.convert("RGB")
+            rgb.thumbnail((1600, 1600), PILImage.Resampling.LANCZOS)
+            buf = _io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=82, optimize=True)
+            stored_image_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            image_content_type = "image/jpeg"
+
+    now_iso = now_utc_iso()
+    job = PressJob(
+        id=uuid.uuid4().hex,
+        user_id=current_user.uid,
+        status="queued",
+        stage="ingesting",
+        progress=0.08,
+        headline="Queued in InkStill Press…",
+        title=clean_title or (clean_url or "New Edition")[:64],
+        source_url=clean_url,
+        raw_text=stored_text,
+        image_b64=stored_image_b64,
+        image_content_type=image_content_type,
+        image_filename=image_filename,
+        title_hint=clean_title,
+        kindle_email=target_email,
+        cover_mode=effective_cover_pref,
+        live_activity_token=clean_activity_token,
+        apns_device_token=current_user.apns_device_token,
+        created_at=now_iso,
+        updated_at=now_iso,
+    )
+    await store.save_job(job)
+
+    # If submitted from Share Extension (no active Live Activity token yet) and user has
+    # an iOS 17.2+ Push-to-Start token, spawn a Lock Screen / Dynamic Island Live Activity remotely!
+    if not clean_activity_token and current_user.live_activity_start_token:
+        asyncio.create_task(
+            send_live_activity_start(
+                settings,
+                current_user.live_activity_start_token,
+                attributes={"jobID": job.id, "sourceLabel": clean_url or "InkStill Press"},
+                content_state={
+                    "stage": "ingesting",
+                    "headline": "Queued in InkStill Press…",
+                    "title": job.title or "InkStill Press",
+                    "progress": 0.1,
+                    "isDelivered": False,
+                    "isFailed": False,
+                    "itemID": "",
+                },
+            )
+        )
+
+    dispatch_mode = await enqueue_press_job(job, settings)
+    payload = job.to_public_dict()
+    payload["dispatch"] = dispatch_mode
+    payload["usage"] = updated_usage
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=payload)
+
+
+@app.get("/api/jobs", tags=["jobs"])
+async def list_press_jobs(
+    limit: int = 20,
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """List recent fire-and-forget press jobs for the authenticated user."""
+    store = get_archive_store(settings)
+    clamped = max(1, min(limit, 50))
+    jobs = await store.list_jobs(current_user.uid, limit=clamped)
+    return {"jobs": jobs}
+
+
+@app.get("/api/jobs/{job_id}", tags=["jobs"])
+async def get_press_job_status(
+    job_id: str,
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Fetch live progress/result for a single fire-and-forget press job."""
+    store = get_archive_store(settings)
+    job = await store.get_job(job_id)
+    if job is None or job.user_id != current_user.uid:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    return job.to_public_dict()
+
+
+@app.post("/api/jobs/{job_id}/activity-token", tags=["jobs"])
+async def attach_job_activity_token(
+    job_id: str,
+    body: AttachActivityTokenRequest,
+    current_user: UserProfile = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Attach an iOS ActivityKit push token to an in-flight PressJob."""
+    store = get_archive_store(settings)
+    job = await store.get_job(job_id)
+    if job is None or job.user_id != current_user.uid:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    job.live_activity_token = body.live_activity_token.strip()
+    await store.save_job(job)
+    return {"attached": True, "job_id": job.id}
+
+
+@app.post("/internal/jobs/{job_id}/run", include_in_schema=False)
+async def run_internal_press_job(
+    job_id: str,
+    x_internal_job_secret: str | None = Header(default=None, alias="X-Internal-Job-Secret"),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Internal worker endpoint invoked by Google Cloud Tasks to process an async job."""
+    expected = effective_internal_job_secret(settings)
+    if not x_internal_job_secret or not hmac.compare_digest(x_internal_job_secret, expected):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid worker secret.")
+
+    job = await execute_press_job(job_id, settings)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    return job.to_public_dict()

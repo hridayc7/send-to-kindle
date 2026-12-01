@@ -128,6 +128,7 @@ final class PressViewModel {
             credential = savedCred
             applyAuthStatus(status)
             isUnlocked = true
+            PushAndActivityManager.shared.configure(baseURL: serverBaseURL, credential: savedCred)
             await loadArchive()
         } catch {
             isUnlocked = false
@@ -209,6 +210,7 @@ final class PressViewModel {
             credential = cred
             applyAuthStatus(status)
             isUnlocked = true
+            PushAndActivityManager.shared.configure(baseURL: serverBaseURL, credential: cred)
             await loadArchive()
         } catch {
             loginError = error.localizedDescription
@@ -220,10 +222,12 @@ final class PressViewModel {
             throw KindleAPIError.serverError("Server did not return a session token.")
         }
         KeychainStore.saveSessionToken(token)
-        credential = .bearerToken(token)
+        let cred = AuthCredential.bearerToken(token)
+        credential = cred
         applyUserProfile(resp.user, fallbackSender: resp.senderEmail)
         needsOnboarding = !(resp.user?.onboardingCompleted ?? false)
         isUnlocked = true
+        PushAndActivityManager.shared.configure(baseURL: serverBaseURL, credential: cred)
         await loadArchive()
     }
 
@@ -306,6 +310,7 @@ final class PressViewModel {
 
     func signOut() {
         KeychainStore.clearAllCredentials()
+        PushAndActivityManager.shared.clearSession()
         credential = nil
         currentUser = nil
         usage = nil
@@ -484,6 +489,17 @@ final class PressViewModel {
         timerTask = nil
     }
 
+    func openBookByID(_ itemID: String) async {
+        if let existing = archiveItems.first(where: { $0.id == itemID }) {
+            selectedItem = existing
+            return
+        }
+        await loadArchive()
+        if let loaded = archiveItems.first(where: { $0.id == itemID }) {
+            selectedItem = loaded
+        }
+    }
+
     private func performSend(
         urlString: String?,
         text: String?,
@@ -498,113 +514,127 @@ final class PressViewModel {
         resetLiveStage(mode: mode)
         startTimer()
 
-        var succeeded = false
-        let stream = client.sendStream(
-            baseURL: serverBaseURL,
-            credential: credential,
-            urlString: urlString,
-            text: text,
-            imageData: imageData,
-            imageFilename: imageName,
-            imageMimeType: imageMime,
-            titleHint: titleHint,
-            coverMode: mode
-        )
-
+        var activeJobID: String?
         do {
-            for try await event in stream {
-                switch event {
-                case .stage(let payload):
-                    if let rawStage = payload.stage, let stage = PipelineStage(rawValue: rawStage) {
-                        setActiveStage(stage)
-                        if let msg = payload.message {
-                            liveHeadline = msg
-                            stepDetails[stage] = msg
-                            draftSketchCaption = msg
-                        }
-                    }
-                    if let method = payload.extractionMethod, !method.isEmpty {
-                        stepDetails[.ingesting] = "Extracted via \(method)"
-                    }
+            // 1. Fire-and-forget enqueue on Cloud Run / Cloud Tasks (<200ms)
+            let queued = try await client.submitAsyncJob(
+                baseURL: serverBaseURL,
+                credential: credential,
+                urlString: urlString,
+                text: text,
+                imageData: imageData,
+                imageFilename: imageName,
+                imageMimeType: imageMime,
+                titleHint: titleHint,
+                coverMode: mode
+            )
+            activeJobID = queued.jobID
+            if let updatedUsage = queued.usage {
+                usage = updatedUsage
+            }
 
-                case .metadata(let payload):
-                    let cat = (payload.category ?? "ARTICLE").uppercased()
-                    let mins = payload.readMinutes ?? 1
-                    draftEyebrow = "\(cat) · \(mins) MIN READ"
-                    draftTitle = payload.title ?? "Untitled"
-                    draftAuthor = payload.author ?? "Unknown"
-                    draftBadge = payload.badgeLabel ?? "WEB"
-                    draftDomain = payload.domainLabel ?? "web"
+            // Clear input immediately — safe to close the app or lock phone!
+            inputText = ""
+            clearAttachment()
+            liveStageEyebrow = "IN THE PRESS · SAFE TO CLOSE APP"
+            liveHeadline = queued.headline.isEmpty ? "Queued in InkStill Press…" : queued.headline
 
-                    let effectiveMode = payload.coverMode ?? mode.rawValue
-                    draftHideSketchBox = (effectiveMode == "none")
-                    if effectiveMode == "woodcut" {
-                        draftSketchCaption = "Carving woodcut press cover…"
-                    } else if effectiveMode == "ai" || effectiveMode == "sketch" {
-                        draftSketchCaption = "Sketching fine-liner ink illustration…"
-                    } else {
-                        draftSketchCaption = "Composing Swiss Editorial cover…"
-                    }
+            // 2. Start Lock Screen & Dynamic Island Live Activity (auto-attaches APNs push token)
+            PushAndActivityManager.shared.startPressActivity(
+                jobID: queued.jobID,
+                sourceLabel: urlString ?? "InkStill Press",
+                title: queued.title.isEmpty ? "InkStill Press" : queued.title
+            )
 
-                    if (effectiveMode == "ai" || effectiveMode == "sketch" || effectiveMode == "woodcut"),
-                       let idea = payload.coverSketchIdea, !idea.isEmpty {
-                        sketchIdea = idea
-                    }
+            // 3. Poll job status while foregrounded to animate LivePressStageView & cover reveal
+            let deadline = Date().addingTimeInterval(150)
+            while Date() < deadline {
+                try await Task.sleep(for: .milliseconds(1400))
+                let status = try await client.fetchJobStatus(
+                    baseURL: serverBaseURL,
+                    credential: credential,
+                    jobID: queued.jobID
+                )
 
-                    stepDetails[.formatting] = "\(mins) min read · \(cat)"
-                    let nextStage = PipelineStage(rawValue: payload.stage ?? "sketching") ?? .sketching
-                    setActiveStage(nextStage)
-                    liveHeadline = payload.message ?? "Illustrating cover…"
-                    if nextStage == .sketching {
-                        stepDetails[.sketching] = payload.message ?? "Generating 3:4 E-Ink cover…"
-                    }
+                if let st = PipelineStage(rawValue: status.stage) {
+                    setActiveStage(st)
+                    stepDetails[st] = status.headline
+                }
+                if !status.title.isEmpty {
+                    draftTitle = status.title
+                }
+                if !status.author.isEmpty {
+                    draftAuthor = status.author
+                }
+                if !status.headline.isEmpty {
+                    liveHeadline = status.headline
+                    draftSketchCaption = status.headline
+                }
 
-                case .cover(let payload):
-                    if let jpegData = payload.decodedCoverData {
-                        liveCoverData = jpegData
-                        coverRevealTrigger += 1
-                        stepDetails[.sketching] = "3:4 cover ready"
-                    }
-                    setActiveStage(.delivering)
-                    liveHeadline = payload.message ?? "Binding EPUB…"
-                    stepDetails[.delivering] = payload.message ?? "Delivering…"
-
-                case .done(let payload):
+                if status.status == "done" {
                     stopTimer()
                     completedStages = Set(PipelineStage.allCases)
                     isDelivered = true
-                    succeeded = true
-                    let wasEmailed = payload.status == "sent"
+                    let wasEmailed = !(status.item?.kindleEmail.isEmpty ?? true)
                     liveStageEyebrow = wasEmailed ? "EDITION DELIVERED" : "EDITION READY"
-                    liveHeadline = payload.item?.title ?? (wasEmailed ? "Delivered to Kindle" : "EPUB Ready")
+                    liveHeadline = status.item?.title ?? (status.title.isEmpty ? "Edition Ready" : status.title)
                     deliveredMessage = wasEmailed ? "✓ Delivered to Kindle" : "✓ Ready to Share"
-                    stepDetails[.delivering] = payload.message ?? deliveredMessage
+                    stepDetails[.delivering] = status.headline.isEmpty ? deliveredMessage : status.headline
 
-                    if let updatedUsage = payload.usage {
-                        usage = updatedUsage
-                    }
-
-                    if let item = payload.item {
-                        if let coverData = payload.decodedCoverData ?? liveCoverData {
-                            CoverMemoryCache.shared.setData(coverData, forKey: item.id)
+                    if let item = status.item {
+                        if let coverData = await loadCoverData(for: item) {
+                            liveCoverData = coverData
+                            coverRevealTrigger += 1
+                            stepDetails[.sketching] = "3:4 cover ready"
                         }
                         lastDeliveredItem = item
                         archiveItems.removeAll { $0.id == item.id }
                         archiveItems.insert(item, at: 0)
                     }
 
-                case .error(let detail):
+                    PushAndActivityManager.shared.endPressActivity(
+                        jobID: queued.jobID,
+                        title: liveHeadline,
+                        headline: status.headline.isEmpty ? deliveredMessage : status.headline,
+                        isDelivered: true,
+                        isFailed: false,
+                        itemID: status.itemID
+                    )
+                    isSending = false
+                    return
+                }
+
+                if status.status == "failed" {
                     stopTimer()
                     liveStageEyebrow = "DELIVERY FAILED"
                     liveHeadline = "Could not complete delivery"
-                    sendError = detail
+                    sendError = status.errorDetail.isEmpty ? "Could not press edition." : status.errorDetail
+                    PushAndActivityManager.shared.endPressActivity(
+                        jobID: queued.jobID,
+                        title: status.title.isEmpty ? "InkStill Press" : status.title,
+                        headline: sendError ?? "Delivery failed",
+                        isDelivered: false,
+                        isFailed: true
+                    )
+                    await refreshProfile()
+                    isSending = false
+                    return
                 }
+
+                PushAndActivityManager.shared.updatePressActivity(
+                    jobID: queued.jobID,
+                    stage: status.stage,
+                    headline: status.headline,
+                    title: status.title.isEmpty ? "InkStill Press" : status.title,
+                    progress: status.progress
+                )
             }
 
-            if succeeded {
-                inputText = ""
-                clearAttachment()
-            }
+            // Still running in cloud after foreground wait — Live Activity & Push will finish it
+            stopTimer()
+            liveStageEyebrow = "RUNNING IN CLOUD"
+            liveHeadline = "Still pressing — watch your Live Activity & notifications"
+            isSending = false
         } catch KindleAPIError.unauthorized {
             stopTimer()
             signOut()
@@ -613,6 +643,15 @@ final class PressViewModel {
             liveStageEyebrow = "DELIVERY FAILED"
             liveHeadline = "Could not complete delivery"
             sendError = error.localizedDescription
+            if let activeJobID {
+                PushAndActivityManager.shared.endPressActivity(
+                    jobID: activeJobID,
+                    title: "InkStill Press",
+                    headline: error.localizedDescription,
+                    isDelivered: false,
+                    isFailed: true
+                )
+            }
         }
 
         stopTimer()

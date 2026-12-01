@@ -341,3 +341,92 @@ def test_cover_style_preference_and_quota_enforcement_with_refund(base_settings:
                     assert ro.json()["usage"]["is_unlimited"] is True
     finally:
         app.dependency_overrides.clear()
+
+
+def test_fire_and_forget_async_jobs_and_apns_registration(base_settings: Settings):
+    """POST /api/jobs returns 202 immediately, executes job, and triggers APNs Live Activity + alert."""
+    settings = base_settings.model_copy(
+        update={
+            "reviewer_passphrase": "inkstill-apple-review",
+            "generate_covers": False,
+        }
+    )
+    client = _client_with_settings(settings)
+    headers = {"X-API-Key": "inkstill-apple-review"}
+    fake_doc = KindleDocument(
+        title="Async Fire And Forget",
+        author="Hriday",
+        category="ESSAY",
+        summary="Background pressing works even when the app closes.",
+        cover_sketch_idea="A carrier pigeon carrying a tiny book",
+        markdown_body="## Hello\n\nAsync content.",
+    )
+    mock_provider = MagicMock()
+    mock_provider.format_for_kindle = AsyncMock(return_value=fake_doc)
+
+    try:
+        # 1. Register APNs device token + Live Activity Push-to-Start token
+        r_reg = client.post(
+            "/api/devices/register",
+            headers=headers,
+            json={
+                "apns_device_token": "dev_token_abc",
+                "live_activity_start_token": "la_start_xyz",
+            },
+        )
+        assert r_reg.status_code == 200
+        assert r_reg.json()["has_device_token"] is True
+        assert r_reg.json()["has_live_activity_start_token"] is True
+
+        # 2. Internal worker rejects unauthorized requests
+        assert client.post("/internal/jobs/nonexistent/run").status_code == 403
+
+        # 3. Create fire-and-forget job (returns 202 Accepted)
+        with (
+            patch("app.jobs.get_llm_provider", return_value=mock_provider),
+            patch("app.jobs.send_live_activity_update", new=AsyncMock(return_value=True)) as mock_la,
+            patch("app.jobs.send_alert_notification", new=AsyncMock(return_value=True)) as mock_alert,
+            patch("app.main.enqueue_press_job", new=AsyncMock(return_value="cloud_tasks")),
+        ):
+            r_job = client.post(
+                "/api/jobs",
+                headers=headers,
+                data={
+                    "text": "Some great article text to press in background.",
+                    "cover": "woodcut",
+                    "live_activity_token": "la_token_123",
+                },
+            )
+            assert r_job.status_code == 202
+            job_data = r_job.json()
+            job_id = job_data["job_id"]
+            assert job_data["status"] == "queued"
+            assert job_data["usage"]["daily_used"] == 1
+
+            # 4. Simulate Cloud Tasks worker callback
+            from app.jobs import effective_internal_job_secret
+
+            secret = effective_internal_job_secret(settings)
+            r_run = client.post(
+                f"/internal/jobs/{job_id}/run",
+                headers={"X-Internal-Job-Secret": secret},
+            )
+            assert r_run.status_code == 200
+            done_data = r_run.json()
+            assert done_data["status"] == "done"
+            assert done_data["title"] == "Async Fire And Forget"
+            assert done_data["item"]["has_epub"] is True
+
+            # Verify Live Activity updates + end + completion push alert fired!
+            assert mock_la.await_count >= 4
+            assert any(call.kwargs.get("event") == "end" for call in mock_la.await_args_list)
+            mock_alert.assert_awaited_once()
+
+            # 5. GET /api/jobs/{job_id} & GET /api/jobs return completed job
+            r_get = client.get(f"/api/jobs/{job_id}", headers=headers)
+            assert r_get.status_code == 200
+            assert r_get.json()["status"] == "done"
+            r_list = client.get("/api/jobs", headers=headers)
+            assert len(r_list.json()["jobs"]) == 1
+    finally:
+        app.dependency_overrides.clear()

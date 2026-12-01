@@ -61,6 +61,8 @@ class UserProfile:
     monthly_used: int = 0
     monthly_key: str = ""
     total_books: int = 0
+    apns_device_token: str = ""
+    live_activity_start_token: str = ""
 
     def usage_dict(self, settings: Settings | None = None) -> dict[str, Any]:
         """Return live quota/usage metrics with automatic UTC day/month rollover."""
@@ -100,6 +102,7 @@ class UserProfile:
             "created_at": self.created_at,
             "sender_email": sender_email,
             "cover_style": style,
+            "push_registered": bool(self.apns_device_token),
             "usage": self.usage_dict(settings),
         }
 

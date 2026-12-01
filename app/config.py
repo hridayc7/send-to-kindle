@@ -182,6 +182,40 @@ class Settings(BaseSettings):
         description="Maximum uploaded image size in bytes (default 8 MiB).",
     )
 
+    # Async fire-and-forget jobs (Google Cloud Tasks) & Apple Push Notifications (APNs)
+    cloud_tasks_queue: str = Field(
+        default="",
+        description="Google Cloud Tasks queue ID (e.g. 'inkstill-press-jobs'). Empty runs jobs in-process.",
+    )
+    cloud_tasks_location: str = Field(
+        default="us-west1",
+        description="Google Cloud Tasks region.",
+    )
+    service_base_url: str = Field(
+        default="",
+        description="Public Cloud Run base URL used as Cloud Tasks worker callback target.",
+    )
+    internal_job_secret: str = Field(
+        default="",
+        description="Shared secret authenticating Cloud Tasks worker callbacks (falls back to HMAC of API_KEY).",
+    )
+    apns_key_id: str = Field(
+        default="",
+        description="10-character Apple APNs Auth Key ID (.p8).",
+    )
+    apns_team_id: str = Field(
+        default="5D9A7BCSZ6",
+        description="Apple Developer Team ID for APNs JWT issuer.",
+    )
+    apns_private_key_b64: str = Field(
+        default="",
+        description="Base64-encoded Apple APNs .p8 private key PEM.",
+    )
+    apns_use_sandbox: bool = Field(
+        default=False,
+        description="Prefer APNs sandbox endpoint first (auto-retries opposite environment on BadDeviceToken).",
+    )
+
     @property
     def effective_gemini_api_key(self) -> str:
         """Return GEMINI_API_KEY or fall back to GOOGLE_API_KEY."""
