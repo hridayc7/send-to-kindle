@@ -118,6 +118,29 @@ def _activity_state(
     }
 
 
+async def push_current_job_state_to_activity(job: PressJob, settings: Settings) -> bool:
+    """Immediately push the job's current state (or end) to its attached Live Activity token."""
+    token = (job.live_activity_token or "").strip()
+    if not token:
+        return False
+    event = "end" if job.status in {"done", "failed"} else "update"
+    return await send_live_activity_update(
+        settings,
+        token,
+        event=event,
+        content_state=_activity_state(
+            stage=job.stage,
+            headline=job.headline,
+            title=job.title or "InkStill Press",
+            progress=1.0 if job.status == "done" else job.progress,
+            is_delivered=(job.status == "done"),
+            is_failed=(job.status == "failed"),
+            item_id=job.item_id,
+        ),
+        dismissal_after_seconds=180 if event == "end" else None,
+    )
+
+
 async def _push_job_progress(job: PressJob, settings: Settings, *, event: str = "update") -> None:
     """Persist updated job status and push Live Activity update if token is attached."""
     store = get_archive_store(settings)
@@ -184,7 +207,7 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
 
         job.stage = "formatting"
         job.progress = 0.40
-        job.headline = "Typesetting with Gemini 3.8…"
+        job.headline = "Typesetting for E-Ink…"
         await _push_job_progress(job, settings)
 
         provider = get_llm_provider(settings)

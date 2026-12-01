@@ -28,6 +28,7 @@ final class ShareExtensionModel {
 
     // Live Streaming State
     var isSending: Bool = false
+    var isQueuedInCloud: Bool = false
     var isDelivered: Bool = false
     var sendError: String?
     var currentStage: PipelineStage = .ingesting
@@ -119,6 +120,7 @@ final class ShareExtensionModel {
         }
 
         isSending = true
+        isQueuedInCloud = false
         isDelivered = false
         sendError = nil
         currentStage = .ingesting
@@ -141,7 +143,7 @@ final class ShareExtensionModel {
         startTimer()
 
         do {
-            // Fire-and-forget: returns 202 in <200ms — Cloud Tasks + APNs handle the rest!
+            // 1. Fire-and-forget enqueue on Cloud Run / Cloud Tasks (<200ms)
             let queued = try await client.submitAsyncJob(
                 baseURL: serverBaseURL,
                 credential: credential,
@@ -153,15 +155,49 @@ final class ShareExtensionModel {
                 titleHint: nil,
                 coverMode: coverMode
             )
-            stopTimer()
-            completedStages = Set(PipelineStage.allCases)
-            isDelivered = true
-            draftTitle = queued.title.isEmpty ? "Queued in InkStill Press" : queued.title
-            headline = "Queued ✓ — Safe to close!"
-            stepDetails[.ingesting] = "Accepted by InkStill Press"
-            stepDetails[.formatting] = "Gemini 3.8 Flash typesetting in cloud"
-            stepDetails[.sketching] = coverMode == .none ? "Skipped" : "Generating \(coverMode.displayTitle) cover"
-            stepDetails[.delivering] = "Watch your Dynamic Island & notifications!"
+            isQueuedInCloud = true
+            draftTitle = queued.title.isEmpty ? "InkStill Press" : queued.title
+            headline = "Queued in cloud — safe to close!"
+            stepDetails[.ingesting] = "Queued in cloud — fetching source…"
+
+            // 2. If the user keeps the Share Sheet open, poll real live progress!
+            //    If they tap "Done — Continue in Background", Cloud Run + Live Activity finish it.
+            let deadline = Date().addingTimeInterval(150)
+            while Date() < deadline {
+                try await Task.sleep(for: .milliseconds(1200))
+                let status = try await client.fetchJobStatus(
+                    baseURL: serverBaseURL,
+                    credential: credential,
+                    jobID: queued.jobID
+                )
+                if let st = PipelineStage(rawValue: status.stage) {
+                    setActive(st)
+                    stepDetails[st] = status.headline
+                }
+                if !status.title.isEmpty { draftTitle = status.title }
+                if !status.author.isEmpty { draftAuthor = status.author }
+                if !status.headline.isEmpty { headline = status.headline }
+
+                if status.status == "done" {
+                    stopTimer()
+                    completedStages = Set(PipelineStage.allCases)
+                    isDelivered = true
+                    deliveredItem = status.item
+                    headline = status.item?.title ?? (status.title.isEmpty ? "Delivered to Kindle" : status.title)
+                    if let item = status.item, let coverPath = item.coverURL,
+                       let data = try? await client.fetchCoverData(baseURL: serverBaseURL, credential: credential, coverPath: coverPath) {
+                        liveCoverData = data
+                    }
+                    stepDetails[.delivering] = status.headline.isEmpty ? "Delivered to Kindle" : status.headline
+                    break
+                }
+                if status.status == "failed" {
+                    stopTimer()
+                    sendError = status.errorDetail.isEmpty ? "Delivery failed" : status.errorDetail
+                    headline = "Delivery failed"
+                    break
+                }
+            }
         } catch KindleAPIError.unauthorized {
             stopTimer()
             KeychainStore.clearAllCredentials()
@@ -608,6 +644,22 @@ struct ShareExtensionView: View {
                         onDismiss()
                     } label: {
                         Text("✓ Delivered — Done")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(InkButtonStyle())
+                }
+            } else if model.isQueuedInCloud {
+                VStack(spacing: 8) {
+                    Text("Processing in the cloud — you can close this sheet now and watch your Dynamic Island or wait for the notification.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(EInk.inkMid)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+
+                    Button {
+                        onDismiss()
+                    } label: {
+                        Text("Done — Continue in Background")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(InkButtonStyle())

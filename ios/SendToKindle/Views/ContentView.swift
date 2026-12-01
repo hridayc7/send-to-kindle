@@ -64,6 +64,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active && vm.isUnlocked && !vm.needsOnboarding {
                 Task {
+                    await PushAndActivityManager.shared.reconcileActiveActivities()
                     await vm.loadArchive()
                     await vm.refreshProfile()
                 }

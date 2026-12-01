@@ -41,7 +41,7 @@ class Settings(BaseSettings):
         description="Fallback environment variable name for Gemini API key.",
     )
     gemini_model: str = Field(
-        default="gemini-3.8-flash",
+        default="gemini-3.5-flash-lite",
         description="Gemini model identifier for google-genai.",
     )
     generate_covers: bool = Field(

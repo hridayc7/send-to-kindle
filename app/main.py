@@ -60,7 +60,12 @@ from app.cover_builder import (
 )
 from app.epub_builder import build_epub, format_book_title
 from app.ingest import IngestionError, ingest_content, validate_url
-from app.jobs import effective_internal_job_secret, enqueue_press_job, execute_press_job
+from app.jobs import (
+    effective_internal_job_secret,
+    enqueue_press_job,
+    execute_press_job,
+    push_current_job_state_to_activity,
+)
 from app.llm import LLMError, get_llm_provider
 from app.mailer import MailerError, cleanup_temp_epub, send_epub_to_kindle
 
@@ -1371,14 +1376,16 @@ async def attach_job_activity_token(
     current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Attach an iOS ActivityKit push token to an in-flight PressJob."""
+    """Attach an iOS ActivityKit push token and immediately sync current job state."""
     store = get_archive_store(settings)
     job = await store.get_job(job_id)
     if job is None or job.user_id != current_user.uid:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
     job.live_activity_token = body.live_activity_token.strip()
     await store.save_job(job)
-    return {"attached": True, "job_id": job.id}
+    # Immediately push latest state (or end if already finished) to eliminate any race window
+    pushed = await push_current_job_state_to_activity(job, settings)
+    return {"attached": True, "job_id": job.id, "synced": pushed, "status": job.status}
 
 
 @app.post("/internal/jobs/{job_id}/run", include_in_schema=False)
