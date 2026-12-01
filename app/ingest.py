@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
 import mimetypes
@@ -79,12 +80,41 @@ def is_x_url(url: str) -> bool:
     return host in X_DOMAINS or host.endswith(".x.com") or host.endswith(".twitter.com")
 
 
+_BLOCKED_HOSTS = {
+    "localhost",
+    "localhost.localdomain",
+    "metadata.google.internal",
+    "metadata",
+    "instance-data",
+}
+
+
 def validate_url(url: str) -> str:
-    """Validate and normalize an HTTP(S) URL."""
+    """Validate and normalize an HTTP(S) URL, rejecting internal/private SSRF targets."""
     cleaned = url.strip()
     parsed = urlparse(cleaned)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise IngestionError(f"Invalid URL: {url!r}. Expected an http:// or https:// URL.")
+
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in _BLOCKED_HOSTS or host.endswith((".local", ".internal", ".localhost")):
+        raise IngestionError("Private or internal network URLs are not allowed.")
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+
+    if ip is not None and (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    ):
+        raise IngestionError("Private or internal IP addresses are not allowed.")
+
     return cleaned
 
 
@@ -592,8 +622,11 @@ async def ingest_content(
     image_filename: str | None = None,
     title_hint: str | None = None,
 ) -> IngestedContent:
-    """Dispatch ingestion across image, URL, or raw text inputs."""
+    """Dispatch ingestion across image, URL, or raw text inputs with abuse-prevention caps."""
     if image_bytes:
+        if settings.max_image_bytes > 0 and len(image_bytes) > settings.max_image_bytes:
+            max_mb = round(settings.max_image_bytes / (1024 * 1024), 1)
+            raise IngestionError(f"Image exceeds maximum upload size of {max_mb:g} MB.")
         return ingest_image(
             image_bytes,
             content_type=image_content_type,
@@ -602,9 +635,14 @@ async def ingest_content(
         )
     if url and url.strip():
         ingested = await ingest_url(url, settings)
+        if settings.max_input_chars > 0 and ingested.text and len(ingested.text) > settings.max_input_chars:
+            ingested.text = ingested.text[: settings.max_input_chars]
         if title_hint and not ingested.title_hint:
             ingested.title_hint = title_hint
         return ingested
     if text and text.strip():
-        return ingest_text(text, title_hint=title_hint)
+        trimmed = text.strip()
+        if settings.max_input_chars > 0 and len(trimmed) > settings.max_input_chars:
+            trimmed = trimmed[: settings.max_input_chars]
+        return ingest_text(trimmed, title_hint=title_hint)
     raise IngestionError("At least one of 'url', 'text', or 'image' must be provided.")

@@ -28,6 +28,7 @@
 		E49ACEC2C5A735D27ED4F88B /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2670AFACB53BE781D88FC21F /* ShareViewController.swift */; };
 		E9C663A3368BA7D9D3756EFB /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */; };
 		EA843622B1E39542952B67B4 /* SendToKindleShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2754F49C4C880407E2F22612 /* SendToKindleShare.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EBF97494B9A75DBB8DEDD87B /* CoverStylePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E164574E0799F4411FE1EB /* CoverStylePickerView.swift */; };
 		F079EE83BBC31B400A7F3820 /* HeroSendBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E4922C72B8BEFB89AC2675C /* HeroSendBarView.swift */; };
 		FDF4BCF8784547502ABD5BEB /* ShareExtensionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D54E86FD38B79468CC286625 /* ShareExtensionView.swift */; };
 /* End PBXBuildFile section */
@@ -72,6 +73,7 @@
 		9F3D4CC1D8EA3EA765834867 /* OAuthCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthCoordinator.swift; sourceTree = "<group>"; };
 		B1A35A2334CF4A51B4FB1528 /* KindleAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KindleAPIClient.swift; sourceTree = "<group>"; };
 		B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		B7E164574E0799F4411FE1EB /* CoverStylePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverStylePickerView.swift; sourceTree = "<group>"; };
 		C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KindleOnboardingView.swift; sourceTree = "<group>"; };
 		D54E86FD38B79468CC286625 /* ShareExtensionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionView.swift; sourceTree = "<group>"; };
 		E11E41C129A70EF3A5DF3454 /* KindleModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KindleModels.swift; sourceTree = "<group>"; };
@@ -96,6 +98,7 @@
 				51B1B04F3EB32A8921D5CE9C /* ArchiveGalleryView.swift */,
 				600A9B111C1010856ABA6441 /* BookDetailSheetView.swift */,
 				7F66EB2B386485B3F1344DC2 /* ContentView.swift */,
+				B7E164574E0799F4411FE1EB /* CoverStylePickerView.swift */,
 				1E4922C72B8BEFB89AC2675C /* HeroSendBarView.swift */,
 				C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */,
 				902B8C59DDCAA5585407C8DF /* LivePressStageView.swift */,
@@ -268,6 +271,7 @@
 				B1B00C8C9F0F1CA292DC866B /* ArchiveGalleryView.swift in Sources */,
 				A5FDA6E2C5ADA8167A412F32 /* BookDetailSheetView.swift in Sources */,
 				5A15153FEA4B39D6B886499B /* ContentView.swift in Sources */,
+				EBF97494B9A75DBB8DEDD87B /* CoverStylePickerView.swift in Sources */,
 				A0CDBABC7CE2C9C721A52750 /* EInkTheme.swift in Sources */,
 				F079EE83BBC31B400A7F3820 /* HeroSendBarView.swift in Sources */,
 				E9C663A3368BA7D9D3756EFB /* KeychainStore.swift in Sources */,
@@ -364,7 +368,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 5D9A7BCSZ6;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -485,7 +489,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 5D9A7BCSZ6;
 				ENABLE_NS_ASSERTIONS = NO;

@@ -16,7 +16,7 @@ from typing import Any
 
 from PIL import Image
 
-from app.auth import UserProfile
+from app.auth import VALID_USER_COVER_STYLES, UserProfile, utc_month_key, utc_today_key
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -50,6 +50,7 @@ class ArchiveItem:
     has_epub: bool = False
     epub_filename: str | None = None
     user_id: str = OWNER_UID
+    summary: str = ""
 
     def to_public_dict(self) -> dict[str, Any]:
         """Serialize metadata for the web/iOS UI without inlining raw cover or EPUB bytes."""
@@ -59,6 +60,7 @@ class ArchiveItem:
             "title": self.title,
             "author": self.author,
             "category": self.category,
+            "summary": self.summary,
             "read_minutes": self.read_minutes,
             "source_url": self.source_url,
             "source_type": self.source_type,
@@ -111,6 +113,7 @@ def create_archive_item(
     has_epub: bool = False,
     epub_filename: str | None = None,
     user_id: str = OWNER_UID,
+    summary: str = "",
 ) -> ArchiveItem:
     """Build a new ArchiveItem with generated UUID, UTC timestamp, and thumbnail."""
     return ArchiveItem(
@@ -132,6 +135,7 @@ def create_archive_item(
         has_epub=has_epub,
         epub_filename=epub_filename,
         user_id=user_id,
+        summary=summary,
     )
 
 
@@ -180,6 +184,18 @@ class ArchiveStore(ABC):
     async def delete_user_account(self, uid: str) -> None:
         """Delete a user's profile and all archived items & EPUBs."""
 
+    @abstractmethod
+    async def check_and_consume_quota(
+        self,
+        profile: UserProfile,
+        settings: Settings,
+    ) -> tuple[bool, str | None, dict[str, Any]]:
+        """Check per-user & global daily quotas and atomically consume 1 send slot."""
+
+    @abstractmethod
+    async def refund_quota(self, profile: UserProfile) -> None:
+        """Refund 1 send slot when a request fails before generating a book."""
+
 
 class NullArchiveStore(ArchiveStore):
     """No-op store when ARCHIVE_BACKEND=none."""
@@ -213,6 +229,16 @@ class NullArchiveStore(ArchiveStore):
     async def delete_user_account(self, uid: str) -> None:
         return None
 
+    async def check_and_consume_quota(
+        self,
+        profile: UserProfile,
+        settings: Settings,
+    ) -> tuple[bool, str | None, dict[str, Any]]:
+        return True, None, profile.usage_dict(settings)
+
+    async def refund_quota(self, profile: UserProfile) -> None:
+        return None
+
 
 class MemoryArchiveStore(ArchiveStore):
     """Thread-safe in-memory per-user archive & profile store for local dev and tests."""
@@ -222,6 +248,7 @@ class MemoryArchiveStore(ArchiveStore):
         self._items: dict[str, dict[str, ArchiveItem]] = {}
         self._epubs: dict[str, dict[str, tuple[bytes, str]]] = {}
         self._users: dict[str, UserProfile] = {}
+        self._global_daily: dict[str, int] = {}
 
     async def save_item(
         self,
@@ -282,11 +309,78 @@ class MemoryArchiveStore(ArchiveStore):
             self._items.pop(uid, None)
             self._epubs.pop(uid, None)
 
+    async def check_and_consume_quota(
+        self,
+        profile: UserProfile,
+        settings: Settings,
+    ) -> tuple[bool, str | None, dict[str, Any]]:
+        today = utc_today_key()
+        month = utc_month_key()
+        with self._lock:
+            stored = self._users.get(profile.uid, profile)
+            daily = stored.daily_used if stored.daily_date == today else 0
+            monthly = stored.monthly_used if stored.monthly_key == month else 0
+            is_owner = stored.uid == OWNER_UID
+
+            if not is_owner:
+                g_used = self._global_daily.get(today, 0)
+                if settings.global_daily_limit > 0 and g_used >= settings.global_daily_limit:
+                    return (
+                        False,
+                        "InkStill's daily beta press capacity has been reached. Please try again tomorrow!",
+                        stored.usage_dict(settings),
+                    )
+                if settings.user_daily_limit > 0 and daily >= settings.user_daily_limit:
+                    return (
+                        False,
+                        f"Daily beta limit reached ({daily}/{settings.user_daily_limit} books today). Resets at UTC midnight.",
+                        stored.usage_dict(settings),
+                    )
+                if settings.user_monthly_limit > 0 and monthly >= settings.user_monthly_limit:
+                    return (
+                        False,
+                        f"Monthly beta limit reached ({monthly}/{settings.user_monthly_limit} books this month).",
+                        stored.usage_dict(settings),
+                    )
+                self._global_daily[today] = g_used + 1
+
+            stored.daily_date = today
+            stored.daily_used = daily + 1
+            stored.monthly_key = month
+            stored.monthly_used = monthly + 1
+            stored.total_books = stored.total_books + 1
+            self._users[stored.uid] = stored
+            profile.daily_date = stored.daily_date
+            profile.daily_used = stored.daily_used
+            profile.monthly_key = stored.monthly_key
+            profile.monthly_used = stored.monthly_used
+            profile.total_books = stored.total_books
+            return True, None, stored.usage_dict(settings)
+
+    async def refund_quota(self, profile: UserProfile) -> None:
+        today = utc_today_key()
+        month = utc_month_key()
+        with self._lock:
+            stored = self._users.get(profile.uid, profile)
+            if stored.daily_date == today and stored.daily_used > 0:
+                stored.daily_used -= 1
+            if stored.monthly_key == month and stored.monthly_used > 0:
+                stored.monthly_used -= 1
+            if stored.total_books > 0:
+                stored.total_books -= 1
+            if stored.uid != OWNER_UID and self._global_daily.get(today, 0) > 0:
+                self._global_daily[today] -= 1
+            self._users[stored.uid] = stored
+            profile.daily_used = stored.daily_used
+            profile.monthly_used = stored.monthly_used
+            profile.total_books = stored.total_books
+
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
             self._epubs.clear()
             self._users.clear()
+            self._global_daily.clear()
 
 
 class FirestoreArchiveStore(ArchiveStore):
@@ -341,6 +435,7 @@ class FirestoreArchiveStore(ArchiveStore):
             has_epub=bool(data.get("has_epub", False)),
             epub_filename=data.get("epub_filename"),
             user_id=str(data.get("user_id") or user_id),
+            summary=str(data.get("summary") or ""),
         )
 
     def _save_sync(
@@ -424,6 +519,8 @@ class FirestoreArchiveStore(ArchiveStore):
         if not snap.exists:
             return None
         d = snap.to_dict() or {}
+        raw_style = str(d.get("cover_style") or "sketch").strip().lower()
+        cover_style = raw_style if raw_style in VALID_USER_COVER_STYLES else "sketch"
         return UserProfile(
             uid=str(d.get("uid") or uid),
             provider=str(d.get("provider") or "apple"),
@@ -432,11 +529,93 @@ class FirestoreArchiveStore(ArchiveStore):
             kindle_email=str(d.get("kindle_email") or ""),
             onboarding_completed=bool(d.get("onboarding_completed", False)),
             created_at=str(d.get("created_at") or ""),
+            cover_style=cover_style,
+            daily_used=int(d.get("daily_used") or 0),
+            daily_date=str(d.get("daily_date") or ""),
+            monthly_used=int(d.get("monthly_used") or 0),
+            monthly_key=str(d.get("monthly_key") or ""),
+            total_books=int(d.get("total_books") or 0),
         )
 
     def _save_user_sync(self, profile: UserProfile) -> UserProfile:
         self._users_col().document(profile.uid).set(asdict(profile), merge=True)
         return profile
+
+    def _check_and_consume_quota_sync(
+        self, profile: UserProfile, settings: Settings
+    ) -> tuple[bool, str | None, dict[str, Any]]:
+        today = utc_today_key()
+        month = utc_month_key()
+        is_owner = profile.uid == OWNER_UID
+
+        stored = self._get_user_sync(profile.uid) or profile
+        daily = stored.daily_used if stored.daily_date == today else 0
+        monthly = stored.monthly_used if stored.monthly_key == month else 0
+
+        global_ref = self._client.collection("system").document("quota_daily")
+        if not is_owner:
+            g_snap = global_ref.get()
+            g_data = g_snap.to_dict() if g_snap.exists else {}
+            g_used = int(g_data.get("count") or 0) if g_data.get("date") == today else 0
+            if settings.global_daily_limit > 0 and g_used >= settings.global_daily_limit:
+                return (
+                    False,
+                    "InkStill's daily beta press capacity has been reached. Please try again tomorrow!",
+                    stored.usage_dict(settings),
+                )
+            if settings.user_daily_limit > 0 and daily >= settings.user_daily_limit:
+                return (
+                    False,
+                    f"Daily beta limit reached ({daily}/{settings.user_daily_limit} books today). Resets at UTC midnight.",
+                    stored.usage_dict(settings),
+                )
+            if settings.user_monthly_limit > 0 and monthly >= settings.user_monthly_limit:
+                return (
+                    False,
+                    f"Monthly beta limit reached ({monthly}/{settings.user_monthly_limit} books this month).",
+                    stored.usage_dict(settings),
+                )
+            global_ref.set({"date": today, "count": g_used + 1})
+
+        stored.daily_date = today
+        stored.daily_used = daily + 1
+        stored.monthly_key = month
+        stored.monthly_used = monthly + 1
+        stored.total_books = stored.total_books + 1
+        self._save_user_sync(stored)
+
+        profile.daily_date = stored.daily_date
+        profile.daily_used = stored.daily_used
+        profile.monthly_key = stored.monthly_key
+        profile.monthly_used = stored.monthly_used
+        profile.total_books = stored.total_books
+        return True, None, stored.usage_dict(settings)
+
+    def _refund_quota_sync(self, profile: UserProfile) -> None:
+        today = utc_today_key()
+        month = utc_month_key()
+        stored = self._get_user_sync(profile.uid)
+        if stored is None:
+            return
+        if stored.daily_date == today and stored.daily_used > 0:
+            stored.daily_used -= 1
+        if stored.monthly_key == month and stored.monthly_used > 0:
+            stored.monthly_used -= 1
+        if stored.total_books > 0:
+            stored.total_books -= 1
+        self._save_user_sync(stored)
+
+        if stored.uid != OWNER_UID:
+            global_ref = self._client.collection("system").document("quota_daily")
+            g_snap = global_ref.get()
+            if g_snap.exists:
+                g_data = g_snap.to_dict() or {}
+                if g_data.get("date") == today and int(g_data.get("count") or 0) > 0:
+                    global_ref.set({"date": today, "count": int(g_data["count"]) - 1})
+
+        profile.daily_used = stored.daily_used
+        profile.monthly_used = stored.monthly_used
+        profile.total_books = stored.total_books
 
     def _delete_user_sync(self, uid: str) -> None:
         for snap in self._archive_col(uid).stream():
@@ -482,6 +661,16 @@ class FirestoreArchiveStore(ArchiveStore):
 
     async def delete_user_account(self, uid: str) -> None:
         await asyncio.to_thread(self._delete_user_sync, uid)
+
+    async def check_and_consume_quota(
+        self,
+        profile: UserProfile,
+        settings: Settings,
+    ) -> tuple[bool, str | None, dict[str, Any]]:
+        return await asyncio.to_thread(self._check_and_consume_quota_sync, profile, settings)
+
+    async def refund_quota(self, profile: UserProfile) -> None:
+        await asyncio.to_thread(self._refund_quota_sync, profile)
 
 
 _store_lock = threading.Lock()

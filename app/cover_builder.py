@@ -49,7 +49,14 @@ SKETCH_STYLE_PROMPT = (
     "generous white padding"
 )
 
-VALID_COVER_MODES = {"ai", "minimal", "none"}
+WOODCUT_STYLE_PROMPT = (
+    "classic vintage black-and-white woodcut linocut bookplate engraving on pure #FFFFFF white "
+    "background, crisp carved ink lines and expressive cross-hatching, bold fine-press literary "
+    "printmaking aesthetic, zero text, zero letters, zero outer frame, zero borders, zero logos, "
+    "generous white padding"
+)
+
+VALID_COVER_MODES = {"ai", "sketch", "woodcut", "minimal", "none"}
 
 # Ordered search paths for crisp editorial serif & sans fonts (Linux / Docker / macOS)
 _FONT_CANDIDATES: dict[str, tuple[str, ...]] = {
@@ -548,19 +555,22 @@ def postprocess_ink_sketch(
     return canvas
 
 
-def build_sketch_prompt(doc: KindleDocument) -> str:
-    """Build the strict wordless xkcd-style ink sketch prompt from doc metadata."""
+def build_sketch_prompt(doc: KindleDocument, *, style: str = "sketch") -> str:
+    """Build the strict wordless monochrome illustration prompt for 'sketch' or 'woodcut'."""
     subject = (doc.cover_sketch_idea or "").strip()
     if not subject:
         subject = f"A clever, concrete everyday visual metaphor capturing the essence of: {doc.title}"
-    return f"{SKETCH_STYLE_PROMPT}. Subject: {subject}"
+    base_prompt = WOODCUT_STYLE_PROMPT if style == "woodcut" else SKETCH_STYLE_PROMPT
+    return f"{base_prompt}. Subject: {subject}"
 
 
 async def generate_sketch_bytes(
     doc: KindleDocument,
     settings: Settings,
+    *,
+    style: str = "sketch",
 ) -> bytes | None:
-    """Generate raw xkcd-style ink sketch image bytes via google-genai.
+    """Generate raw monochrome cover illustration bytes via google-genai.
 
     Returns image bytes on success, or None on any failure (so cover generation
     gracefully falls back to the typography-only cover).
@@ -570,7 +580,7 @@ async def generate_sketch_bytes(
         logger.info("No GEMINI_API_KEY configured; skipping AI cover sketch generation.")
         return None
 
-    prompt = build_sketch_prompt(doc)
+    prompt = build_sketch_prompt(doc, style=style)
     model_name = settings.cover_image_model
 
     try:
@@ -625,17 +635,251 @@ async def generate_sketch_bytes(
         return None
 
 
+def _render_woodcut_cover(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    doc: KindleDocument,
+    *,
+    source_url: str | None,
+    source_type: str,
+    sketch_bytes: bytes | None,
+) -> None:
+    """Classic literary fine-press cover with double-hairline bookplate border & centered typography."""
+    # Outer double-hairline bookplate border
+    outer = 60
+    inner = 76
+    draw.rectangle([outer, outer, COVER_WIDTH - outer, COVER_HEIGHT - outer], outline=PURE_BLACK, width=4)
+    draw.rectangle([inner, inner, COVER_WIDTH - inner, COVER_HEIGHT - inner], outline=INK_DARK, width=1)
+
+    pad_x = 135
+    inner_w = COVER_WIDTH - (2 * pad_x)
+    center_x = COVER_WIDTH // 2
+
+    # Centered uppercase eyebrow
+    read_minutes = estimate_read_minutes(doc.markdown_body)
+    category = (doc.category or "ARTICLE").strip().upper()
+    eyebrow_text = f"{category} · {read_minutes} MIN READ"
+    eyebrow_font = _load_font("sans_bold", 28)
+    ew, eh = _measure_tracked_text(draw, eyebrow_text, eyebrow_font, tracking=5)
+    eyebrow_y = 138
+    _draw_tracked_text(draw, (center_x - ew // 2, eyebrow_y), eyebrow_text, eyebrow_font, INK_DARK, tracking=5)
+
+    # Centered editorial serif Title
+    title_font, title_lines, title_size = _fit_title_typography(
+        draw,
+        doc.title.strip(),
+        max_width=inner_w,
+        max_lines=4,
+    )
+    line_step = int(round(title_size * 1.16))
+    cursor_y = eyebrow_y + eh + 42
+    for line in title_lines:
+        lw = int(round(draw.textlength(line, font=title_font)))
+        draw.text((center_x - lw // 2, cursor_y), line, font=title_font, fill=PURE_BLACK)
+        cursor_y += line_step
+
+    # Centered italic serif Author
+    author_text = (doc.author or "Unknown").strip()
+    author_font = _load_font("serif_italic", 42)
+    author_lines, _ = _wrap_text_lines(draw, author_text, author_font, max_width=inner_w, max_lines=2)
+    cursor_y += 16
+    for line in author_lines:
+        lw = int(round(draw.textlength(line, font=author_font)))
+        draw.text((center_x - lw // 2, cursor_y), line, font=author_font, fill=INK_DARK)
+        cursor_y += 52
+
+    # Short ornamental divider rule
+    cursor_y += 14
+    draw.line([(center_x - 110, cursor_y), (center_x + 110, cursor_y)], fill=PURE_BLACK, width=2)
+    header_bottom_y = cursor_y + 24
+
+    # Footer colophon centered cleanly above inner bottom border
+    badge = detect_source_badge(source_url=source_url, source_type=source_type)
+    badge_font = _load_font("sans_bold", 26)
+    domain_font = _load_font("sans_regular", 28)
+    mark_size = 36
+    mark_gap = 14
+    footer_rule_y = COVER_HEIGHT - 210
+    draw.line([(pad_x, footer_rule_y), (COVER_WIDTH - pad_x, footer_rule_y)], fill=INK_DARK, width=2)
+
+    badge_w, badge_h = _measure_tracked_text(draw, badge.badge_label, badge_font, tracking=3)
+    mark_img = _draw_source_mark(badge.kind, size=mark_size)
+    row_y = footer_rule_y + 38
+    canvas.paste(mark_img, (COVER_WIDTH - pad_x - mark_size - mark_gap - badge_w, row_y - (mark_size // 2)))
+    _draw_tracked_text(
+        draw,
+        (COVER_WIDTH - pad_x - badge_w, row_y - (badge_h // 2) - 3),
+        badge.badge_label,
+        badge_font,
+        PURE_BLACK,
+        tracking=3,
+    )
+    domain_lines, _ = _wrap_text_lines(
+        draw,
+        badge.domain_label,
+        domain_font,
+        max_width=max(200, inner_w - (mark_size + mark_gap + badge_w + 28)),
+        max_lines=1,
+    )
+    if domain_lines:
+        draw.text((pad_x, row_y - 16), domain_lines[0], font=domain_font, fill=INK_MUTED)
+
+    # Center woodcut plate illustration
+    if sketch_bytes:
+        try:
+            available_h = max(300, (footer_rule_y - 54) - (header_bottom_y + 24))
+            spot_size = min(820, available_h)
+            sketch_img = postprocess_ink_sketch(sketch_bytes, target_box=spot_size)
+            spot_x = (COVER_WIDTH - spot_size) // 2
+            spot_y = header_bottom_y + 24 + max(0, (available_h - spot_size) // 2)
+            canvas.paste(sketch_img, (spot_x, spot_y))
+        except Exception as exc:
+            logger.warning("Failed to post-process woodcut cover (%s); keeping typography.", exc)
+
+
+def _render_minimal_editorial_cover(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    doc: KindleDocument,
+    *,
+    source_url: str | None,
+    source_type: str,
+) -> None:
+    """Swiss Editorial pure-typography fine-press cover (zero AI illustration)."""
+    # Crisp structural top bar
+    draw.rectangle([MARGIN, MARGIN, COVER_WIDTH - MARGIN, MARGIN + 8], fill=PURE_BLACK)
+
+    read_minutes = estimate_read_minutes(doc.markdown_body)
+    category = (doc.category or "ARTICLE").strip().upper()
+    eyebrow_text = f"{category} · {read_minutes} MIN READ"
+    eyebrow_font = _load_font("sans_bold", 30)
+    eyebrow_y = MARGIN + 42
+    _draw_tracked_text(draw, (MARGIN, eyebrow_y), eyebrow_text, eyebrow_font, INK_DARK, tracking=5)
+    _, eyebrow_h = _measure_tracked_text(draw, eyebrow_text, eyebrow_font, tracking=5)
+
+    # Oversized dramatic serif title
+    title_font, title_lines, title_size = _fit_title_typography(
+        draw,
+        doc.title.strip(),
+        max_width=CONTENT_WIDTH,
+        max_lines=5,
+    )
+    # Give Swiss Editorial slightly bolder presence if short enough
+    if len(title_lines) <= 2 and title_size == 96:
+        big_font = _load_font("serif_bold", 112)
+        big_lines, big_trunc = _wrap_text_lines(draw, doc.title.strip(), big_font, max_width=CONTENT_WIDTH, max_lines=3)
+        if not big_trunc:
+            title_font, title_lines, title_size = big_font, big_lines, 112
+
+    line_step = int(round(title_size * 1.15))
+    cursor_y = eyebrow_y + eyebrow_h + 72
+    for line in title_lines:
+        draw.text((MARGIN, cursor_y), line, font=title_font, fill=PURE_BLACK)
+        cursor_y += line_step
+
+    # Short accent bar under title
+    cursor_y += 38
+    draw.rectangle([MARGIN, cursor_y, MARGIN + 160, cursor_y + 4], fill=PURE_BLACK)
+    cursor_y += 44
+
+    # Italic serif Author
+    author_text = (doc.author or "Unknown").strip()
+    author_font = _load_font("serif_italic", 48)
+    author_lines, _ = _wrap_text_lines(draw, author_text, author_font, max_width=CONTENT_WIDTH, max_lines=2)
+    for line in author_lines:
+        draw.text((MARGIN, cursor_y), line, font=author_font, fill=INK_DARK)
+        cursor_y += 60
+
+    # Optional 1-sentence editorial deck/summary
+    summary_text = (getattr(doc, "summary", "") or "").strip()
+    if summary_text:
+        cursor_y += 44
+        summary_font = _load_font("serif_regular", 40)
+        summary_lines, _ = _wrap_text_lines(
+            draw,
+            summary_text,
+            summary_font,
+            max_width=int(CONTENT_WIDTH * 0.92),
+            max_lines=4,
+        )
+        for line in summary_lines:
+            draw.text((MARGIN, cursor_y), line, font=summary_font, fill=INK_MUTED)
+            cursor_y += 56
+
+    # Clean footer colophon
+    badge = detect_source_badge(source_url=source_url, source_type=source_type)
+    badge_font = _load_font("sans_bold", 28)
+    domain_font = _load_font("sans_regular", 30)
+    mark_size = 40
+    mark_gap = 16
+
+    badge_w, badge_h = _measure_tracked_text(draw, badge.badge_label, badge_font, tracking=3)
+    right_block_w = mark_size + mark_gap + badge_w
+    right_block_x = COVER_WIDTH - MARGIN - right_block_w
+    rule_y = COVER_HEIGHT - MARGIN - 40
+    rule_end_x = max(MARGIN + 120, right_block_x - 34)
+
+    draw.line([(MARGIN, rule_y), (rule_end_x, rule_y)], fill=PURE_BLACK, width=3)
+    mark_img = _draw_source_mark(badge.kind, size=mark_size)
+    canvas.paste(mark_img, (right_block_x, rule_y - (mark_size // 2)))
+    _draw_tracked_text(
+        draw,
+        (right_block_x + mark_size + mark_gap, rule_y - (badge_h // 2) - 4),
+        badge.badge_label,
+        badge_font,
+        PURE_BLACK,
+        tracking=3,
+    )
+    domain_lines, _ = _wrap_text_lines(
+        draw,
+        badge.domain_label,
+        domain_font,
+        max_width=max(200, rule_end_x - MARGIN),
+        max_lines=1,
+    )
+    if domain_lines:
+        draw.text((MARGIN, rule_y + 20), domain_lines[0], font=domain_font, fill=INK_MUTED)
+
+
 def render_cover_jpeg(
     doc: KindleDocument,
     *,
     source_url: str | None = None,
     source_type: str = "url",
     sketch_bytes: bytes | None = None,
+    cover_style: str = "sketch",
 ) -> bytes:
     """Deterministically compose the 1500x2000 (3:4) black-and-white Kindle cover JPEG."""
     canvas = Image.new("RGB", (COVER_WIDTH, COVER_HEIGHT), PURE_WHITE)
     draw = ImageDraw.Draw(canvas)
 
+    style = (cover_style or "sketch").strip().lower()
+    if style == "woodcut":
+        _render_woodcut_cover(
+            canvas,
+            draw,
+            doc,
+            source_url=source_url,
+            source_type=source_type,
+            sketch_bytes=sketch_bytes,
+        )
+        out = io.BytesIO()
+        canvas.save(out, format="JPEG", quality=92, subsampling=0, optimize=True)
+        return out.getvalue()
+
+    if style == "minimal":
+        _render_minimal_editorial_cover(
+            canvas,
+            draw,
+            doc,
+            source_url=source_url,
+            source_type=source_type,
+        )
+        out = io.BytesIO()
+        canvas.save(out, format="JPEG", quality=92, subsampling=0, optimize=True)
+        return out.getvalue()
+
+    # Default 'sketch' (and legacy 'ai') layout:
     # 1. Top-left uppercase eyebrow: "{CATEGORY} · {N} MIN READ"
     read_minutes = estimate_read_minutes(doc.markdown_body)
     category = (doc.category or "ARTICLE").strip().upper()
@@ -740,13 +984,13 @@ def render_cover_jpeg(
 
 
 def normalize_cover_mode(cover: str | None) -> str | None:
-    """Validate optional request-level `cover` parameter ('ai', 'minimal', or 'none')."""
+    """Validate optional request-level `cover` parameter ('sketch', 'woodcut', 'minimal', 'ai', 'none')."""
     if cover is None or not cover.strip():
         return None
     normalized = cover.strip().lower()
     if normalized not in VALID_COVER_MODES:
         raise ValueError(
-            f"Invalid cover mode {cover!r}. Allowed values: 'ai', 'minimal', 'none'."
+            f"Invalid cover mode {cover!r}. Allowed values: 'sketch', 'woodcut', 'minimal', 'ai', 'none'."
         )
     return normalized
 
@@ -762,19 +1006,19 @@ async def generate_cover(
     """Generate a 1500x2000 (3:4) Kindle cover JPEG, never failing Kindle delivery.
 
     - ``cover_mode='none'`` -> returns None (no cover embedded).
-    - ``cover_mode='minimal'`` or ``GENERATE_COVERS=false`` -> typography-only cover.
-    - ``cover_mode='ai'`` (or default when ``GENERATE_COVERS=true``) -> generates wordless
-      xkcd-style ink sketch and composites it onto the deterministic Pillow layout,
-      gracefully falling back to typography-only on any image generation failure.
+    - ``cover_mode='minimal'`` or ``GENERATE_COVERS=false`` -> Swiss Editorial typography-only cover.
+    - ``cover_mode='woodcut'`` -> Vintage woodcut/linocut engraving + double-hairline bookplate frame.
+    - ``cover_mode='sketch'`` / ``'ai'`` (default) -> xkcd-style ink fine-liner sketch cover.
     """
     mode = normalize_cover_mode(cover_mode)
     if mode == "none":
         return None
 
-    use_ai_sketch = settings.generate_covers and (mode != "minimal")
+    effective_style = "woodcut" if mode == "woodcut" else ("minimal" if mode == "minimal" else "sketch")
+    use_ai_sketch = settings.generate_covers and (effective_style in {"sketch", "woodcut"})
     sketch_bytes: bytes | None = None
     if use_ai_sketch:
-        sketch_bytes = await generate_sketch_bytes(doc, settings)
+        sketch_bytes = await generate_sketch_bytes(doc, settings, style=effective_style)
 
     try:
         return await asyncio.to_thread(
@@ -783,6 +1027,7 @@ async def generate_cover(
             source_url=source_url,
             source_type=source_type,
             sketch_bytes=sketch_bytes,
+            cover_style=effective_style,
         )
     except Exception as exc:
         logger.warning("Cover rendering failed unexpectedly (%s); continuing without cover.", exc)

@@ -15,7 +15,7 @@ enum SharedPayload: Sendable {
 final class ShareExtensionModel {
     var payload: SharedPayload = .empty
     var isExtracting: Bool = true
-    var coverMode: CoverMode = .ai
+    var coverMode: CoverMode = .sketch
 
     // Shared Keychain auth (automatically inherits Apple/Google session from InkStill app!)
     var serverBaseURL: String = KeychainStore.serverBaseURL
@@ -172,7 +172,7 @@ final class ShareExtensionModel {
                     draftEyebrow = "\(cat) · \(mins) MIN READ"
                     draftTitle = p.title ?? "Untitled"
                     draftAuthor = p.author ?? "Unknown"
-                    if let idea = p.coverSketchIdea, !idea.isEmpty, coverMode == .ai {
+                    if let idea = p.coverSketchIdea, !idea.isEmpty, coverMode.usesAIArt {
                         draftSketchIdea = idea
                     }
                     stepDetails[.formatting] = "\(mins) min read · \(cat)"

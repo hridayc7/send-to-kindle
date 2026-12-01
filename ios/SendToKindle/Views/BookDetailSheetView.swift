@@ -77,6 +77,13 @@ struct BookDetailSheetView: View {
                 .italic()
                 .foregroundStyle(EInk.inkMid)
 
+            if !item.summary.isEmpty {
+                Text(item.summary)
+                    .font(.system(size: 14.5, design: .serif))
+                    .foregroundStyle(EInk.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             VStack(spacing: 8) {
                 Divider().overlay(EInk.ruleSoft)
                 metaRow("SENT", item.fullDateLabel)

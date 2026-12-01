@@ -37,6 +37,7 @@ from app.archive import (
     make_cover_thumbnail_b64,
 )
 from app.auth import (
+    VALID_USER_COVER_STYLES,
     AuthError,
     UserProfile,
     issue_session_jwt,
@@ -313,6 +314,7 @@ async def run_pipeline(
         cover_bytes=cover_bytes,
         epub_filename=epub_filename,
         user_id=user_id,
+        summary=doc.summary,
     )
     archive_item = await _persist_archive_safe(
         settings, archive_item, epub_bytes=epub_bytes, user_id=user_id
@@ -405,6 +407,7 @@ class UpdateProfileRequest(BaseModel):
     kindle_email: str | None = None
     display_name: str | None = None
     onboarding_completed: bool | None = None
+    cover_style: str | None = None
 
 
 def _is_https_request(request: Request) -> bool:
@@ -437,7 +440,9 @@ async def auth_status(
         payload["kindle_email"] = user.kindle_email
         payload["sender_email"] = sender
         payload["onboarding_completed"] = user.onboarding_completed
-        payload["user"] = user.to_public_dict(sender_email=sender)
+        payload["cover_style"] = user.cover_style
+        payload["usage"] = user.usage_dict(settings)
+        payload["user"] = user.to_public_dict(sender_email=sender, settings=settings)
     return payload
 
 
@@ -486,7 +491,7 @@ async def auth_login(
             "kindle_email": profile.kindle_email,
             "sender_email": sender,
             "generate_covers": settings.generate_covers,
-            "user": profile.to_public_dict(sender_email=sender),
+            "user": profile.to_public_dict(sender_email=sender, settings=settings),
         },
     )
     response.set_cookie(
@@ -550,7 +555,7 @@ async def auth_apple(
             "authenticated": True,
             "token": token,
             "sender_email": sender,
-            "user": profile.to_public_dict(sender_email=sender),
+            "user": profile.to_public_dict(sender_email=sender, settings=settings),
         },
     )
     response.set_cookie(
@@ -614,7 +619,7 @@ async def auth_google(
             "authenticated": True,
             "token": token,
             "sender_email": sender,
-            "user": profile.to_public_dict(sender_email=sender),
+            "user": profile.to_public_dict(sender_email=sender, settings=settings),
         },
     )
     response.set_cookie(
@@ -647,8 +652,8 @@ async def get_me(
     current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Return the authenticated user's profile and sender email for Amazon allowlist setup."""
-    return current_user.to_public_dict(sender_email=settings.effective_sender_email)
+    """Return the authenticated user's profile, cover preference, and live quota usage."""
+    return current_user.to_public_dict(sender_email=settings.effective_sender_email, settings=settings)
 
 
 @app.put("/api/me", tags=["account"])
@@ -657,7 +662,7 @@ async def update_me(
     current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Update the authenticated user's @kindle.com address or onboarding state."""
+    """Update the authenticated user's @kindle.com address, cover style, or onboarding state."""
     if body.kindle_email is not None:
         cleaned = body.kindle_email.strip()
         if cleaned and ("@" not in cleaned or "." not in cleaned.split("@")[-1]):
@@ -673,9 +678,20 @@ async def update_me(
     if body.onboarding_completed is not None:
         current_user.onboarding_completed = body.onboarding_completed
 
+    if body.cover_style is not None:
+        normalized_style = body.cover_style.strip().lower()
+        if normalized_style == "ai":
+            normalized_style = "sketch"
+        if normalized_style not in VALID_USER_COVER_STYLES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid cover_style. Choose 'sketch', 'woodcut', or 'minimal'.",
+            )
+        current_user.cover_style = normalized_style
+
     store = get_archive_store(settings)
     await store.save_user_profile(current_user)
-    return current_user.to_public_dict(sender_email=settings.effective_sender_email)
+    return current_user.to_public_dict(sender_email=settings.effective_sender_email, settings=settings)
 
 
 @app.delete("/api/me", tags=["account"])
@@ -828,10 +844,20 @@ async def send_to_kindle_stream(
             detail="Provide at least one non-empty field: 'url', 'text', or 'image'.",
         )
 
+    store = get_archive_store(settings)
+    allowed, quota_error, updated_usage = await store.check_and_consume_quota(current_user, settings)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=quota_error or "Usage limit reached. Please try again later.",
+        )
+
+    effective_cover_pref = clean_cover_mode or (current_user.cover_style or "sketch")
     target_email = (clean_kindle_email or current_user.kindle_email or "").strip()
 
     async def event_generator() -> AsyncIterator[str]:
         epub_path: Path | None = None
+        completed = False
         try:
             ingest_msg = (
                 "Reading uploaded image…"
@@ -868,16 +894,15 @@ async def send_to_kindle_stream(
                 source_type=ingested.source_type,
             )
             read_minutes = estimate_read_minutes(doc.markdown_body)
-            effective_mode = clean_cover_mode or ("ai" if settings.generate_covers else "minimal")
-            sketch_message = (
-                "Sketching xkcd-style cover illustration…"
-                if (effective_mode == "ai" and settings.generate_covers)
-                else (
-                    "Typesetting minimalist cover…"
-                    if effective_mode == "minimal"
-                    else "Building EPUB…"
-                )
-            )
+            effective_mode = effective_cover_pref if (settings.generate_covers or effective_cover_pref in {"minimal", "none"}) else "minimal"
+            if effective_mode == "woodcut" and settings.generate_covers:
+                sketch_message = "Carving woodcut press cover…"
+            elif effective_mode in {"ai", "sketch"} and settings.generate_covers:
+                sketch_message = "Sketching ink cover illustration…"
+            elif effective_mode == "minimal":
+                sketch_message = "Typesetting Swiss Editorial cover…"
+            else:
+                sketch_message = "Building EPUB…"
 
             yield _sse_event(
                 "metadata",
@@ -887,6 +912,7 @@ async def send_to_kindle_stream(
                     "title": doc.title,
                     "author": doc.author,
                     "category": doc.category,
+                    "summary": doc.summary,
                     "read_minutes": read_minutes,
                     "domain_label": badge.domain_label,
                     "badge_label": badge.badge_label,
@@ -901,7 +927,7 @@ async def send_to_kindle_stream(
                 settings,
                 source_url=ingested.source_url,
                 source_type=ingested.source_type,
-                cover_mode=clean_cover_mode,
+                cover_mode=effective_cover_pref,
             )
 
             thumb_b64 = make_cover_thumbnail_b64(cover_bytes)
@@ -963,12 +989,14 @@ async def send_to_kindle_stream(
                 cover_bytes=cover_bytes,
                 epub_filename=epub_filename,
                 user_id=current_user.uid,
+                summary=doc.summary,
             )
             if thumb_b64:
                 archive_item.cover_thumb_b64 = thumb_b64
             archive_item = await _persist_archive_safe(
                 settings, archive_item, epub_bytes=epub_bytes, user_id=current_user.uid
             )
+            completed = True
 
             yield _sse_event(
                 "done",
@@ -980,6 +1008,7 @@ async def send_to_kindle_stream(
                         else "EPUB ready — tap Share .epub"
                     ),
                     "item": archive_item.to_public_dict(),
+                    "usage": updated_usage,
                     "cover_data_url": (
                         f"data:image/jpeg;base64,{thumb_b64}" if thumb_b64 else None
                     ),
@@ -987,9 +1016,13 @@ async def send_to_kindle_stream(
             )
         except (IngestionError, LLMError, MailerError, ValueError) as exc:
             logger.warning("Streaming send failed: %s", exc)
+            if not completed:
+                await store.refund_quota(current_user)
             yield _sse_event("error", {"detail": str(exc)})
         except Exception as exc:
             logger.exception("Unexpected error during streaming send.")
+            if not completed:
+                await store.refund_quota(current_user)
             yield _sse_event("error", {"detail": f"Unexpected error: {exc}"})
         finally:
             if epub_path is not None:
@@ -1049,6 +1082,15 @@ async def send_to_kindle(
             detail="Provide at least one non-empty field: 'url', 'text', or 'image'.",
         )
 
+    store = get_archive_store(settings)
+    allowed, quota_error, updated_usage = await store.check_and_consume_quota(current_user, settings)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=quota_error or "Usage limit reached. Please try again later.",
+        )
+
+    effective_cover_pref = clean_cover_mode or (current_user.cover_style or "sketch")
     effective_email = clean_kindle_email or current_user.kindle_email
 
     if not settings.sync_mode:
@@ -1062,7 +1104,7 @@ async def send_to_kindle(
             image_filename=image_filename,
             title_hint=clean_title,
             kindle_email=effective_email,
-            cover_mode=clean_cover_mode,
+            cover_mode=effective_cover_pref,
             user_id=current_user.uid,
         )
         return JSONResponse(
@@ -1070,6 +1112,7 @@ async def send_to_kindle(
             content={
                 "status": "accepted",
                 "message": "Document queued for background processing and Kindle delivery.",
+                "usage": updated_usage,
             },
         )
 
@@ -1083,24 +1126,28 @@ async def send_to_kindle(
             image_filename=image_filename,
             title_hint=clean_title,
             kindle_email=effective_email,
-            cover_mode=clean_cover_mode,
+            cover_mode=effective_cover_pref,
             user_id=current_user.uid,
             allow_epub_only=(current_user.uid != OWNER_UID),
         )
     except IngestionError as exc:
+        await store.refund_quota(current_user)
         raise HTTPException(
             status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
             detail=str(exc),
         ) from exc
     except (LLMError, MailerError) as exc:
+        await store.refund_quota(current_user)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
     except ValueError as exc:
+        await store.refund_quota(current_user)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
 
+    result["usage"] = updated_usage
     return JSONResponse(status_code=status.HTTP_200_OK, content=result)

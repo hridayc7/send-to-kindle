@@ -19,6 +19,7 @@ struct InAppSafariView: UIViewControllerRepresentable {
 
 struct KindleOnboardingView: View {
     @Bindable var vm: PressViewModel
+    @State private var selectedCoverStyle: CoverMode = .sketch
     @State private var kindleEmailInput: String = ""
     @State private var copiedSender: Bool = false
     @State private var showAmazonSettings: Bool = false
@@ -31,21 +32,33 @@ struct KindleOnboardingView: View {
         VStack {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("KINDLE SETUP · 60 SECONDS")
+                    Text("PERSONAL PRESS SETUP · 60 SECONDS")
                         .eyebrowStyle()
 
-                    Text("Connect Your Kindle")
+                    Text("Set Up Your Press")
                         .font(.system(size: 28, weight: .bold, design: .serif))
                         .foregroundStyle(EInk.ink)
 
-                    Text("Approve InkStill once on Amazon so articles arrive on your Kindle automatically — or skip and share .epub files manually.")
+                    Text("Pick your default E-Ink book cover style and optionally connect your Kindle — you can change both anytime in Profile.")
                         .font(.system(size: 14))
                         .foregroundStyle(EInk.inkMid)
                 }
 
-                // Step 1: Copy sender email & open Amazon Settings
+                // Step 1: Pick Default Cover Design (3 options)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("01 · APPROVE SENDER ON AMAZON")
+                    Text("01 · CHOOSE YOUR COVER DESIGN")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(1.3)
+                        .foregroundStyle(EInk.ink)
+
+                    CoverStylePickerView(selection: $selectedCoverStyle, isDisabled: isSaving)
+                }
+
+                Divider().overlay(EInk.ruleSoft)
+
+                // Step 2: Copy sender email & open Amazon Settings
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("02 · APPROVE SENDER ON AMAZON")
                         .font(.system(size: 10.5, weight: .bold))
                         .tracking(1.3)
                         .foregroundStyle(EInk.ink)
@@ -97,9 +110,9 @@ struct KindleOnboardingView: View {
 
                 Divider().overlay(EInk.ruleSoft)
 
-                // Step 2: Enter @kindle.com address
+                // Step 3: Enter @kindle.com address
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("02 · ENTER YOUR KINDLE EMAIL")
+                    Text("03 · ENTER YOUR KINDLE EMAIL")
                         .font(.system(size: 10.5, weight: .bold))
                         .tracking(1.3)
                         .foregroundStyle(EInk.ink)
@@ -161,6 +174,9 @@ struct KindleOnboardingView: View {
         .padding(.vertical, 24)
         .onAppear {
             kindleEmailInput = vm.kindleEmail
+            selectedCoverStyle = CoverMode.onboardingStyles.contains(vm.defaultCoverStyle)
+                ? vm.defaultCoverStyle
+                : .sketch
         }
         #if canImport(SafariServices) && canImport(UIKit)
         .sheet(isPresented: $showAmazonSettings) {
@@ -175,7 +191,11 @@ struct KindleOnboardingView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            try await vm.saveKindleSettings(kindleEmail: kindleEmailInput, completeOnboarding: true)
+            try await vm.saveKindleSettings(
+                kindleEmail: kindleEmailInput,
+                coverStyle: selectedCoverStyle,
+                completeOnboarding: true
+            )
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -186,7 +206,11 @@ struct KindleOnboardingView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            try await vm.saveKindleSettings(kindleEmail: "", completeOnboarding: true)
+            try await vm.saveKindleSettings(
+                kindleEmail: "",
+                coverStyle: selectedCoverStyle,
+                completeOnboarding: true
+            )
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -114,12 +114,33 @@ final class KindleAPIClient: Sendable {
         return try JSONDecoder().decode(AuthSessionResponse.self, from: data)
     }
 
+    func fetchProfile(
+        baseURL: String,
+        credential: AuthCredential
+    ) async throws -> UserProfile {
+        let url = try makeURL(baseURL: baseURL, path: "/api/me")
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        credential.apply(to: &req)
+
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw KindleAPIError.serverError("No response from server.")
+        }
+        if http.statusCode == 401 { throw KindleAPIError.unauthorized }
+        guard (200...299).contains(http.statusCode) else {
+            throw KindleAPIError.serverError(decodeDetail(from: data) ?? "Could not load profile.")
+        }
+        return try JSONDecoder().decode(UserProfile.self, from: data)
+    }
+
     func updateProfile(
         baseURL: String,
         credential: AuthCredential,
         kindleEmail: String? = nil,
         displayName: String? = nil,
-        onboardingCompleted: Bool? = nil
+        onboardingCompleted: Bool? = nil,
+        coverStyle: String? = nil
     ) async throws -> UserProfile {
         let url = try makeURL(baseURL: baseURL, path: "/api/me")
         var req = URLRequest(url: url)
@@ -131,6 +152,7 @@ final class KindleAPIClient: Sendable {
         if let kindleEmail { payload["kindle_email"] = kindleEmail }
         if let displayName { payload["display_name"] = displayName }
         if let onboardingCompleted { payload["onboarding_completed"] = onboardingCompleted }
+        if let coverStyle { payload["cover_style"] = coverStyle }
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
         let (data, response) = try await session.data(for: req)

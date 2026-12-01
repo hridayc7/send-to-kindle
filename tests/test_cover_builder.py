@@ -228,3 +228,30 @@ async def test_generate_cover_fallback_when_disabled_or_ai_fails(base_settings: 
     assert cover_fallback is not None
     with Image.open(io.BytesIO(cover_fallback)) as img:
         assert img.size == (1500, 2000)
+
+
+def test_woodcut_and_minimal_editorial_cover_styles_render_3_4():
+    """All 3 cover styles (sketch, woodcut, minimal) render 1500x2000 pure-white E-Ink JPEGs."""
+    doc = KindleDocument(
+        title="The Craft of Clear Thinking",
+        author="Ada Lovelace",
+        category="ESSAY",
+        summary="A crisp single-sentence thesis on building calm reading tools.",
+        cover_sketch_idea="A brass compass resting beside an open fountain pen.",
+        markdown_body=" ".join(["word"] * 600),
+    )
+    assert "woodcut" in build_sketch_prompt(doc, style="woodcut").lower()
+    assert "xkcd" in build_sketch_prompt(doc, style="sketch").lower()
+    assert normalize_cover_mode("woodcut") == "woodcut"
+    assert normalize_cover_mode("sketch") == "sketch"
+
+    for style in ("sketch", "woodcut", "minimal"):
+        jpg = render_cover_jpeg(
+            doc,
+            source_url="https://paulgraham.com/essay.html",
+            source_type="url",
+            cover_style=style,
+        )
+        with Image.open(io.BytesIO(jpg)) as img:
+            assert img.size == (1500, 2000)
+            assert img.getpixel((5, 5)) == (255, 255, 255)

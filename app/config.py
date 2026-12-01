@@ -41,7 +41,7 @@ class Settings(BaseSettings):
         description="Fallback environment variable name for Gemini API key.",
     )
     gemini_model: str = Field(
-        default="gemini-3.5-flash-lite",
+        default="gemini-3.8-flash",
         description="Gemini model identifier for google-genai.",
     )
     generate_covers: bool = Field(
@@ -158,6 +158,28 @@ class Settings(BaseSettings):
     reviewer_passphrase: str = Field(
         default="",
         description="Optional isolated sandbox passphrase for Apple App Store / TestFlight Review.",
+    )
+
+    # Token & abuse protection quotas (owner account is always unlimited)
+    user_daily_limit: int = Field(
+        default=5,
+        description="Max books per UTC day for non-owner users (0 disables limit).",
+    )
+    user_monthly_limit: int = Field(
+        default=20,
+        description="Max books per UTC calendar month for non-owner users (0 disables limit).",
+    )
+    global_daily_limit: int = Field(
+        default=100,
+        description="Global safety cap of non-owner books per UTC day across all users.",
+    )
+    max_input_chars: int = Field(
+        default=60_000,
+        description="Maximum character length of article/text passed to the LLM.",
+    )
+    max_image_bytes: int = Field(
+        default=8 * 1024 * 1024,
+        description="Maximum uploaded image size in bytes (default 8 MiB).",
     )
 
     @property

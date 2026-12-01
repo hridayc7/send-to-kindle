@@ -31,19 +31,65 @@ class AuthError(RuntimeError):
     """Raised when an identity token or session JWT fails verification."""
 
 
+VALID_USER_COVER_STYLES = {"sketch", "woodcut", "minimal"}
+
+
+def utc_today_key() -> str:
+    """Return current UTC calendar day string YYYY-MM-DD."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def utc_month_key() -> str:
+    """Return current UTC calendar month string YYYY-MM."""
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
 @dataclass
 class UserProfile:
-    """Per-user InkStill account settings stored in Firestore."""
+    """Per-user InkStill account settings & quota counters stored in Firestore."""
 
     uid: str
-    provider: str  # "owner" | "apple" | "google"
+    provider: str  # "owner" | "apple" | "google" | "reviewer"
     email: str = ""
     display_name: str = ""
     kindle_email: str = ""
     onboarding_completed: bool = False
     created_at: str = ""
+    cover_style: str = "sketch"  # "sketch" | "woodcut" | "minimal"
+    daily_used: int = 0
+    daily_date: str = ""
+    monthly_used: int = 0
+    monthly_key: str = ""
+    total_books: int = 0
 
-    def to_public_dict(self, *, sender_email: str = "") -> dict[str, Any]:
+    def usage_dict(self, settings: Settings | None = None) -> dict[str, Any]:
+        """Return live quota/usage metrics with automatic UTC day/month rollover."""
+        today = utc_today_key()
+        month = utc_month_key()
+        effective_daily = self.daily_used if self.daily_date == today else 0
+        effective_monthly = self.monthly_used if self.monthly_key == month else 0
+        is_unlimited = self.uid == "owner"
+        daily_limit = (settings.user_daily_limit if settings else 5) if not is_unlimited else 0
+        monthly_limit = (settings.user_monthly_limit if settings else 20) if not is_unlimited else 0
+        return {
+            "daily_used": effective_daily,
+            "daily_limit": daily_limit,
+            "monthly_used": effective_monthly,
+            "monthly_limit": monthly_limit,
+            "total_books": self.total_books,
+            "is_unlimited": is_unlimited,
+            "plan": "owner" if is_unlimited else "beta",
+        }
+
+    def to_public_dict(
+        self,
+        *,
+        sender_email: str = "",
+        settings: Settings | None = None,
+    ) -> dict[str, Any]:
+        style = (self.cover_style or "sketch").strip().lower()
+        if style not in VALID_USER_COVER_STYLES:
+            style = "sketch"
         return {
             "uid": self.uid,
             "provider": self.provider,
@@ -53,6 +99,8 @@ class UserProfile:
             "onboarding_completed": self.onboarding_completed,
             "created_at": self.created_at,
             "sender_email": sender_email,
+            "cover_style": style,
+            "usage": self.usage_dict(settings),
         }
 
 

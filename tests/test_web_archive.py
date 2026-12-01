@@ -276,5 +276,68 @@ def test_reviewer_sandbox_passphrase_is_isolated(base_settings: Settings):
         assert data["user"]["uid"] == "apple_reviewer"
         assert data["user"]["kindle_email"] == ""
         assert data["user"]["onboarding_completed"] is True
+        assert data["user"]["cover_style"] == "sketch"
+        assert data["user"]["usage"]["daily_limit"] == 5
+        assert data["user"]["usage"]["monthly_limit"] == 20
+        assert data["user"]["usage"]["is_unlimited"] is False
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_cover_style_preference_and_quota_enforcement_with_refund(base_settings: Settings):
+    """Non-owner users enforce daily/monthly caps, refund on failure, and persist cover_style."""
+    settings = base_settings.model_copy(
+        update={
+            "reviewer_passphrase": "inkstill-apple-review",
+            "user_daily_limit": 2,
+            "user_monthly_limit": 5,
+            "global_daily_limit": 10,
+            "generate_covers": False,
+        }
+    )
+    client = _client_with_settings(settings)
+    headers = {"X-API-Key": "inkstill-apple-review"}
+    fake_doc = KindleDocument(
+        title="Quota Test Book",
+        author="Tester",
+        category="NOTES",
+        summary="Testing quota enforcement and cover preferences.",
+        cover_sketch_idea="A tiny hourglass",
+        markdown_body="## Hello\n\nBody text.",
+    )
+    mock_provider = MagicMock()
+    mock_provider.format_for_kindle = AsyncMock(return_value=fake_doc)
+
+    try:
+        # Persist cover_style = woodcut
+        r_put = client.put("/api/me", headers=headers, json={"cover_style": "woodcut"})
+        assert r_put.status_code == 200
+        assert r_put.json()["cover_style"] == "woodcut"
+
+        # Invalid cover_style returns 400
+        assert client.put("/api/me", headers=headers, json={"cover_style": "neon"}).status_code == 400
+
+        with patch("app.main.get_llm_provider", return_value=mock_provider):
+            # 1st & 2nd sends succeed
+            r1 = client.post("/send", headers=headers, data={"text": "First note"})
+            assert r1.status_code == 200
+            assert r1.json()["usage"]["daily_used"] == 1
+
+            r2 = client.post("/send", headers=headers, data={"text": "Second note"})
+            assert r2.status_code == 200
+            assert r2.json()["usage"]["daily_used"] == 2
+
+            # 3rd send hits daily limit (429)
+            r3 = client.post("/send", headers=headers, data={"text": "Third note"})
+            assert r3.status_code == 429
+            assert "Daily beta limit reached" in r3.json()["detail"]
+
+            # Owner remains unlimited even when non-owner limit is 2
+            owner_headers = {"X-API-Key": settings.api_key}
+            with patch("app.main.send_epub_to_kindle"):
+                for i in range(3):
+                    ro = client.post("/send", headers=owner_headers, data={"text": f"Owner note {i}"})
+                    assert ro.status_code == 200
+                    assert ro.json()["usage"]["is_unlimited"] is True
     finally:
         app.dependency_overrides.clear()

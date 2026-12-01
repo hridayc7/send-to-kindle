@@ -39,7 +39,8 @@ Guidelines:
    - "title": Clean, concise, Title-Case book title suitable for a Kindle library (e.g., "How to Fix Your Entire Life in 1 Day"; no site suffixes like "| X" or "on Substack", no snake_case/underscores, no raw URLs, ideally under 65 characters).
    - "author": Clean human author name or publication in natural casing (e.g., "Dan Koe" rather than "DAN KOE (@thedankoe)"; include an @handle only if no real name is available, or "Unknown" if unavailable).
    - "category": Short uppercase 1-word (or 2-word max) tag classifying the piece, such as "ESSAY", "ARTICLE", "THREAD", "GUIDE", or "NOTES".
-   - "cover_sketch_idea": One concrete, clever sentence describing a witty xkcd-style visual metaphor for a wordless pen-and-ink spot illustration capturing the core idea of the piece (e.g., "A stick figure balancing an enormous stack of teacups labeled nothing on a tiny unicycle" — except NEVER include any words, letters, labels, numbers, glowing brains, futuristic robots, holograms, or generic AI clichés).
+   - "summary": One sharp, concrete editorial sentence (under 140 characters) summarizing the core thesis or takeaway of the piece.
+   - "cover_sketch_idea": One concrete, clever sentence describing a vivid, iconic visual metaphor for a wordless monochrome pen-and-ink or woodcut spot illustration capturing the core idea of the piece (NEVER include any words, letters, labels, numbers, glowing brains, futuristic robots, holograms, or generic AI clichés).
    - "markdown_body": The complete formatted Markdown body.
 """
 
@@ -64,11 +65,15 @@ class KindleDocument(BaseModel):
         default="ARTICLE",
         description="Short uppercase tag like ESSAY, ARTICLE, THREAD, GUIDE, or NOTES.",
     )
+    summary: str = Field(
+        default="",
+        description="One sharp editorial sentence summarizing the core thesis of the piece.",
+    )
     cover_sketch_idea: str = Field(
         default="",
         description=(
-            "One-sentence clever, concrete xkcd-style visual metaphor for a wordless "
-            "ink sketch (no text, no generic glowing brains or robots)."
+            "One-sentence clever, concrete visual metaphor for a wordless monochrome "
+            "ink or woodcut illustration (no text, no generic glowing brains or robots)."
         ),
     )
     markdown_body: str = Field(
@@ -86,7 +91,7 @@ class KindleDocument(BaseModel):
         return cleaned[:24] or "ARTICLE"
 
 
-def build_user_prompt(content: IngestedContent) -> str:
+def build_user_prompt(content: IngestedContent, *, max_chars: int = 60_000) -> str:
     """Build the user prompt string for text, URL, or image content."""
     parts: list[str] = []
     if content.title_hint:
@@ -94,17 +99,20 @@ def build_user_prompt(content: IngestedContent) -> str:
     if content.source_url:
         parts.append(f"Source URL: {content.source_url}")
 
-    schema_fields = "title, author, category, cover_sketch_idea, markdown_body"
+    schema_fields = "title, author, category, summary, cover_sketch_idea, markdown_body"
     if content.source_type == "image":
         parts.append(
             "Transcribe and format the attached image into a clean, Kindle-ready Markdown "
             f"document. Return JSON matching the schema with fields: {schema_fields}."
         )
     else:
+        raw_body = content.text or ""
+        if max_chars > 0 and len(raw_body) > max_chars:
+            raw_body = raw_body[:max_chars] + "\n\n[Truncated to fit length limit]"
         parts.append(
             "Convert the following content into a clean, Kindle-ready Markdown document. "
             f"Return JSON matching the schema with fields: {schema_fields}.\n\n"
-            f"--- BEGIN CONTENT ---\n{content.text or ''}\n--- END CONTENT ---"
+            f"--- BEGIN CONTENT ---\n{raw_body}\n--- END CONTENT ---"
         )
     return "\n\n".join(parts)
 

@@ -1,17 +1,53 @@
 import Foundation
 
-enum CoverMode: String, CaseIterable, Identifiable, Sendable {
-    case ai
+enum CoverMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case sketch
+    case woodcut
     case minimal
     case none
+
+    static let onboardingStyles: [CoverMode] = [.sketch, .woodcut, .minimal]
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .ai: return "AI Sketch"
-        case .minimal: return "Typography"
+        case .sketch: return "Ink Sketch"
+        case .woodcut: return "Woodcut"
+        case .minimal: return "Editorial"
         case .none: return "None"
+        }
+    }
+
+    var displayTitle: String {
+        switch self {
+        case .sketch: return "Ink Sketch"
+        case .woodcut: return "Woodcut Press"
+        case .minimal: return "Swiss Editorial"
+        case .none: return "No Cover"
+        }
+    }
+
+    var shortDescription: String {
+        switch self {
+        case .sketch: return "Witty fine-liner pen metaphor"
+        case .woodcut: return "Framed vintage engraving"
+        case .minimal: return "Pure bold serif typography"
+        case .none: return "Text only, no cover image"
+        }
+    }
+
+    var usesAIArt: Bool {
+        self == .sketch || self == .woodcut
+    }
+
+    static func fromAPI(_ raw: String?) -> CoverMode {
+        switch (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "woodcut": return .woodcut
+        case "minimal": return .minimal
+        case "none": return .none
+        case "ai", "sketch": return .sketch
+        default: return .sketch
         }
     }
 }
@@ -83,6 +119,65 @@ enum ArchiveCategory: String, CaseIterable, Identifiable {
     }
 }
 
+struct UsageQuota: Codable, Hashable, Sendable {
+    let dailyUsed: Int
+    let dailyLimit: Int
+    let monthlyUsed: Int
+    let monthlyLimit: Int
+    let totalBooks: Int
+    let isUnlimited: Bool
+    let plan: String
+
+    init(
+        dailyUsed: Int = 0,
+        dailyLimit: Int = 5,
+        monthlyUsed: Int = 0,
+        monthlyLimit: Int = 20,
+        totalBooks: Int = 0,
+        isUnlimited: Bool = false,
+        plan: String = "beta"
+    ) {
+        self.dailyUsed = dailyUsed
+        self.dailyLimit = dailyLimit
+        self.monthlyUsed = monthlyUsed
+        self.monthlyLimit = monthlyLimit
+        self.totalBooks = totalBooks
+        self.isUnlimited = isUnlimited
+        self.plan = plan
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case dailyUsed = "daily_used"
+        case dailyLimit = "daily_limit"
+        case monthlyUsed = "monthly_used"
+        case monthlyLimit = "monthly_limit"
+        case totalBooks = "total_books"
+        case isUnlimited = "is_unlimited"
+        case plan
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dailyUsed = try c.decodeIfPresent(Int.self, forKey: .dailyUsed) ?? 0
+        dailyLimit = try c.decodeIfPresent(Int.self, forKey: .dailyLimit) ?? 5
+        monthlyUsed = try c.decodeIfPresent(Int.self, forKey: .monthlyUsed) ?? 0
+        monthlyLimit = try c.decodeIfPresent(Int.self, forKey: .monthlyLimit) ?? 20
+        totalBooks = try c.decodeIfPresent(Int.self, forKey: .totalBooks) ?? 0
+        isUnlimited = try c.decodeIfPresent(Bool.self, forKey: .isUnlimited) ?? false
+        plan = try c.decodeIfPresent(String.self, forKey: .plan) ?? (isUnlimited ? "owner" : "beta")
+    }
+
+    var dailyRemaining: Int {
+        guard !isUnlimited, dailyLimit > 0 else { return Int.max }
+        return max(0, dailyLimit - dailyUsed)
+    }
+
+    var monthlyRemaining: Int {
+        guard !isUnlimited, monthlyLimit > 0 else { return Int.max }
+        return max(0, monthlyLimit - monthlyUsed)
+    }
+}
+
 struct UserProfile: Codable, Hashable, Sendable {
     let uid: String
     let provider: String
@@ -91,6 +186,8 @@ struct UserProfile: Codable, Hashable, Sendable {
     let kindleEmail: String
     let onboardingCompleted: Bool
     let senderEmail: String
+    let coverStyle: String
+    let usage: UsageQuota?
 
     init(
         uid: String,
@@ -99,7 +196,9 @@ struct UserProfile: Codable, Hashable, Sendable {
         displayName: String,
         kindleEmail: String,
         onboardingCompleted: Bool,
-        senderEmail: String
+        senderEmail: String,
+        coverStyle: String = "sketch",
+        usage: UsageQuota? = nil
     ) {
         self.uid = uid
         self.provider = provider
@@ -108,6 +207,8 @@ struct UserProfile: Codable, Hashable, Sendable {
         self.kindleEmail = kindleEmail
         self.onboardingCompleted = onboardingCompleted
         self.senderEmail = senderEmail
+        self.coverStyle = coverStyle
+        self.usage = usage
     }
 
     enum CodingKeys: String, CodingKey {
@@ -118,6 +219,8 @@ struct UserProfile: Codable, Hashable, Sendable {
         case kindleEmail = "kindle_email"
         case onboardingCompleted = "onboarding_completed"
         case senderEmail = "sender_email"
+        case coverStyle = "cover_style"
+        case usage
     }
 
     init(from decoder: Decoder) throws {
@@ -129,6 +232,8 @@ struct UserProfile: Codable, Hashable, Sendable {
         kindleEmail = try c.decodeIfPresent(String.self, forKey: .kindleEmail) ?? ""
         onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? false
         senderEmail = try c.decodeIfPresent(String.self, forKey: .senderEmail) ?? ""
+        coverStyle = try c.decodeIfPresent(String.self, forKey: .coverStyle) ?? "sketch"
+        usage = try c.decodeIfPresent(UsageQuota.self, forKey: .usage)
     }
 }
 
@@ -152,6 +257,8 @@ struct AuthStatusResponse: Decodable, Sendable {
     let senderEmail: String?
     let onboardingCompleted: Bool?
     let generateCovers: Bool?
+    let coverStyle: String?
+    let usage: UsageQuota?
     let user: UserProfile?
 
     enum CodingKeys: String, CodingKey {
@@ -160,6 +267,8 @@ struct AuthStatusResponse: Decodable, Sendable {
         case senderEmail = "sender_email"
         case onboardingCompleted = "onboarding_completed"
         case generateCovers = "generate_covers"
+        case coverStyle = "cover_style"
+        case usage
         case user
     }
 }
@@ -173,6 +282,7 @@ struct ArchiveItem: Identifiable, Codable, Hashable, Sendable {
     let title: String
     let author: String
     let category: String
+    let summary: String
     let readMinutes: Int
     let sourceURL: String?
     let sourceType: String
@@ -194,6 +304,7 @@ struct ArchiveItem: Identifiable, Codable, Hashable, Sendable {
         case title
         case author
         case category
+        case summary
         case readMinutes = "read_minutes"
         case sourceURL = "source_url"
         case sourceType = "source_type"
@@ -217,6 +328,7 @@ struct ArchiveItem: Identifiable, Codable, Hashable, Sendable {
         title = try c.decode(String.self, forKey: .title)
         author = try c.decodeIfPresent(String.self, forKey: .author) ?? "Unknown"
         category = try c.decodeIfPresent(String.self, forKey: .category) ?? "ARTICLE"
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
         readMinutes = try c.decodeIfPresent(Int.self, forKey: .readMinutes) ?? 1
         sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL)
         sourceType = try c.decodeIfPresent(String.self, forKey: .sourceType) ?? "url"
@@ -320,12 +432,14 @@ struct DonePayload: Decodable, Sendable {
     let status: String?
     let message: String?
     let item: ArchiveItem?
+    let usage: UsageQuota?
     let coverDataURL: String?
 
     enum CodingKeys: String, CodingKey {
         case status
         case message
         case item
+        case usage
         case coverDataURL = "cover_data_url"
     }
 

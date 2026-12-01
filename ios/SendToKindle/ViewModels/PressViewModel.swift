@@ -11,6 +11,8 @@ final class PressViewModel {
     var isCheckingAuth: Bool = true
     var isUnlocked: Bool = false
     var currentUser: UserProfile?
+    var usage: UsageQuota?
+    var defaultCoverStyle: CoverMode = .sketch
     var kindleEmail: String = ""
     var senderEmail: String = "hridaychhabria7@gmail.com"
     var needsOnboarding: Bool = false
@@ -20,7 +22,7 @@ final class PressViewModel {
 
     // Smart Input Bar
     var inputText: String = ""
-    var coverMode: CoverMode = .ai
+    var coverMode: CoverMode = .sketch
     var attachedImageData: Data?
     var attachedImageName: String?
     var attachedImageMime: String = "image/jpeg"
@@ -219,38 +221,81 @@ final class PressViewModel {
         }
         KeychainStore.saveSessionToken(token)
         credential = .bearerToken(token)
-        currentUser = resp.user
-        kindleEmail = resp.user?.kindleEmail ?? ""
-        if let sender = resp.senderEmail ?? resp.user?.senderEmail, !sender.isEmpty {
-            senderEmail = sender
-        }
+        applyUserProfile(resp.user, fallbackSender: resp.senderEmail)
         needsOnboarding = !(resp.user?.onboardingCompleted ?? false)
         isUnlocked = true
         await loadArchive()
     }
 
     private func applyAuthStatus(_ status: AuthStatusResponse) {
-        currentUser = status.user
-        kindleEmail = status.user?.kindleEmail ?? status.kindleEmail ?? ""
-        if let sender = status.senderEmail ?? status.user?.senderEmail, !sender.isEmpty {
-            senderEmail = sender
+        applyUserProfile(status.user, fallbackSender: status.senderEmail, fallbackKindle: status.kindleEmail)
+        if usage == nil, let statusUsage = status.usage {
+            usage = statusUsage
+        }
+        if let style = status.coverStyle {
+            let parsed = CoverMode.fromAPI(style)
+            defaultCoverStyle = parsed
+            coverMode = parsed
         }
         let onboarded = status.user?.onboardingCompleted ?? status.onboardingCompleted ?? true
         needsOnboarding = !onboarded
     }
 
-    func saveKindleSettings(kindleEmail newEmail: String, completeOnboarding: Bool = true) async throws {
+    private func applyUserProfile(
+        _ user: UserProfile?,
+        fallbackSender: String? = nil,
+        fallbackKindle: String? = nil
+    ) {
+        currentUser = user
+        kindleEmail = user?.kindleEmail ?? fallbackKindle ?? ""
+        if let sender = fallbackSender ?? user?.senderEmail, !sender.isEmpty {
+            senderEmail = sender
+        }
+        if let userUsage = user?.usage {
+            usage = userUsage
+        }
+        if let styleRaw = user?.coverStyle, !styleRaw.isEmpty {
+            let parsed = CoverMode.fromAPI(styleRaw)
+            defaultCoverStyle = parsed
+            coverMode = parsed
+        }
+    }
+
+    func refreshProfile() async {
+        guard let credential else { return }
+        do {
+            let profile = try await client.fetchProfile(baseURL: serverBaseURL, credential: credential)
+            applyUserProfile(profile)
+        } catch {
+            // Keep cached profile if transient error
+        }
+    }
+
+    func saveKindleSettings(
+        kindleEmail newEmail: String,
+        coverStyle: CoverMode? = nil,
+        completeOnboarding: Bool = true
+    ) async throws {
         guard let credential else { throw KindleAPIError.unauthorized }
         let updated = try await client.updateProfile(
             baseURL: serverBaseURL,
             credential: credential,
             kindleEmail: newEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-            onboardingCompleted: completeOnboarding
+            onboardingCompleted: completeOnboarding,
+            coverStyle: coverStyle?.rawValue
         )
-        currentUser = updated
-        kindleEmail = updated.kindleEmail
-        if !updated.senderEmail.isEmpty { senderEmail = updated.senderEmail }
+        applyUserProfile(updated)
         if completeOnboarding { needsOnboarding = false }
+    }
+
+    func saveDefaultCoverStyle(_ style: CoverMode) async throws {
+        guard let credential else { throw KindleAPIError.unauthorized }
+        let updated = try await client.updateProfile(
+            baseURL: serverBaseURL,
+            credential: credential,
+            coverStyle: style.rawValue
+        )
+        applyUserProfile(updated)
     }
 
     func deleteAccount() async throws {
@@ -263,6 +308,9 @@ final class PressViewModel {
         KeychainStore.clearAllCredentials()
         credential = nil
         currentUser = nil
+        usage = nil
+        defaultCoverStyle = .sketch
+        coverMode = .sketch
         kindleEmail = ""
         isUnlocked = false
         needsOnboarding = false
@@ -490,20 +538,25 @@ final class PressViewModel {
 
                     let effectiveMode = payload.coverMode ?? mode.rawValue
                     draftHideSketchBox = (effectiveMode == "none")
-                    draftSketchCaption = effectiveMode == "ai"
-                        ? "Sketching fine-liner ink illustration…"
-                        : "Composing typography cover…"
+                    if effectiveMode == "woodcut" {
+                        draftSketchCaption = "Carving woodcut press cover…"
+                    } else if effectiveMode == "ai" || effectiveMode == "sketch" {
+                        draftSketchCaption = "Sketching fine-liner ink illustration…"
+                    } else {
+                        draftSketchCaption = "Composing Swiss Editorial cover…"
+                    }
 
-                    if effectiveMode == "ai", let idea = payload.coverSketchIdea, !idea.isEmpty {
+                    if (effectiveMode == "ai" || effectiveMode == "sketch" || effectiveMode == "woodcut"),
+                       let idea = payload.coverSketchIdea, !idea.isEmpty {
                         sketchIdea = idea
                     }
 
                     stepDetails[.formatting] = "\(mins) min read · \(cat)"
                     let nextStage = PipelineStage(rawValue: payload.stage ?? "sketching") ?? .sketching
                     setActiveStage(nextStage)
-                    liveHeadline = payload.message ?? "Sketching cover illustration…"
+                    liveHeadline = payload.message ?? "Illustrating cover…"
                     if nextStage == .sketching {
-                        stepDetails[.sketching] = payload.message ?? "Generating xkcd-style ink sketch…"
+                        stepDetails[.sketching] = payload.message ?? "Generating 3:4 E-Ink cover…"
                     }
 
                 case .cover(let payload):
@@ -526,6 +579,10 @@ final class PressViewModel {
                     liveHeadline = payload.item?.title ?? (wasEmailed ? "Delivered to Kindle" : "EPUB Ready")
                     deliveredMessage = wasEmailed ? "✓ Delivered to Kindle" : "✓ Ready to Share"
                     stepDetails[.delivering] = payload.message ?? deliveredMessage
+
+                    if let updatedUsage = payload.usage {
+                        usage = updatedUsage
+                    }
 
                     if let item = payload.item {
                         if let coverData = payload.decodedCoverData ?? liveCoverData {

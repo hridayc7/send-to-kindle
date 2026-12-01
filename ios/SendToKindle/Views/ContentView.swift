@@ -96,20 +96,36 @@ struct ContentView: View {
     }
 
     private var mastheadActions: some View {
-        HStack(spacing: 12) {
-            Button {
-                vm.showSettings = true
-            } label: {
-                Text(vm.kindleEmail.isEmpty ? "EPUB Shelf · Setup Kindle" : "→ \(vm.kindleEmail)")
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(EInk.inkMid)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(EInk.paperSubtle)
-                    .overlay(Rectangle().stroke(EInk.ruleSoft, lineWidth: 1))
-                    .lineLimit(1)
+        HStack(spacing: 10) {
+            if let q = vm.usage, !q.isUnlimited, q.dailyLimit > 0 {
+                Button {
+                    vm.showSettings = true
+                } label: {
+                    Text("\(q.dailyUsed)/\(q.dailyLimit) today")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(q.dailyRemaining == 0 ? EInk.paper : EInk.ink)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(q.dailyRemaining == 0 ? EInk.ink : EInk.paperSubtle)
+                        .overlay(Rectangle().stroke(EInk.ink, lineWidth: 1))
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    vm.showSettings = true
+                } label: {
+                    Text(vm.kindleEmail.isEmpty ? "EPUB Shelf · Setup" : "→ \(vm.kindleEmail)")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(EInk.inkMid)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(EInk.paperSubtle)
+                        .overlay(Rectangle().stroke(EInk.ruleSoft, lineWidth: 1))
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             Button {
                 Task { await vm.loadArchive() }
@@ -124,12 +140,12 @@ struct ContentView: View {
             Button {
                 vm.showSettings = true
             } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(EInk.inkMid)
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(EInk.ink)
             }
             .buttonStyle(.plain)
-            .help("Account & Kindle settings")
+            .help("Profile, limits & Kindle settings")
         }
     }
 }

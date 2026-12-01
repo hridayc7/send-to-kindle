@@ -215,3 +215,23 @@ async def test_ingest_x_url_falls_back_to_playwright_when_fxtwitter_fails(base_s
 async def test_ingest_content_requires_at_least_one_input(base_settings: Settings):
     with pytest.raises(IngestionError):
         await ingest_content(base_settings)
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://127.0.0.1:8000/health",
+        "http://localhost:8080/admin",
+        "http://10.0.0.1/internal",
+        "http://192.168.1.1/",
+        "http://metadata.google.internal/computeMetadata/v1/",
+        "http://foo.local/secret",
+    ],
+)
+def test_validate_url_blocks_ssrf_targets(bad_url: str):
+    """validate_url rejects internal/private/metadata SSRF hosts and IP literals."""
+    from app.ingest import validate_url
+
+    with pytest.raises(IngestionError):
+        validate_url(bad_url)
