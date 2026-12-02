@@ -14,7 +14,7 @@ final class PressViewModel {
     var usage: UsageQuota?
     var defaultCoverStyle: CoverMode = .sketch
     var kindleEmail: String = ""
-    var senderEmail: String = "hridaychhabria7@gmail.com"
+    var senderEmail: String = "inkstillapp@gmail.com"
     var needsOnboarding: Bool = false
     var loginError: String?
     var isSigningIn: Bool = false

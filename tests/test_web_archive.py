@@ -430,3 +430,22 @@ def test_fire_and_forget_async_jobs_and_apns_registration(base_settings: Setting
             assert len(r_list.json()["jobs"]) == 1
     finally:
         app.dependency_overrides.clear()
+
+
+def test_privacy_support_and_terms_pages(base_settings: Settings):
+    """Public /privacy, /support, and /terms pages render HTML with configured sender email."""
+    settings = base_settings.model_copy(update={"sender_email": "inkstillapp@gmail.com"})
+    client = _client_with_settings(settings)
+    try:
+        for path, expected_phrase in [
+            ("/privacy", "Privacy Policy"),
+            ("/support", "InkStill Support"),
+            ("/terms", "Terms of Use"),
+        ]:
+            resp = client.get(path)
+            assert resp.status_code == 200
+            assert "text/html" in resp.headers["content-type"]
+            assert expected_phrase in resp.text
+            assert "inkstillapp@gmail.com" in resp.text
+    finally:
+        app.dependency_overrides.clear()

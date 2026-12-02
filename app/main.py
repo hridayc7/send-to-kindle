@@ -27,7 +27,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -66,6 +66,7 @@ from app.jobs import (
     execute_press_job,
     push_current_job_state_to_activity,
 )
+from app.legal_pages import render_privacy_html, render_support_html, render_terms_html
 from app.llm import LLMError, get_llm_provider
 from app.mailer import MailerError, cleanup_temp_epub, send_epub_to_kindle
 
@@ -397,6 +398,27 @@ async def index() -> Response:
         media_type="text/html; charset=utf-8",
         headers={"Cache-Control": "no-cache"},
     )
+
+
+@app.get("/privacy", include_in_schema=False)
+async def privacy_policy_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
+    """Public Privacy Policy page (required for App Store Connect)."""
+    contact = settings.effective_sender_email or "inkstillapp@gmail.com"
+    return HTMLResponse(content=render_privacy_html(contact))
+
+
+@app.get("/support", include_in_schema=False)
+async def support_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
+    """Public Support & Kindle Setup page (required for App Store Connect)."""
+    contact = settings.effective_sender_email or "inkstillapp@gmail.com"
+    return HTMLResponse(content=render_support_html(contact))
+
+
+@app.get("/terms", include_in_schema=False)
+async def terms_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
+    """Public Terms of Use page."""
+    contact = settings.effective_sender_email or "inkstillapp@gmail.com"
+    return HTMLResponse(content=render_terms_html(contact))
 
 
 class LoginRequest(BaseModel):
