@@ -11,6 +11,7 @@ import AppKit
 struct EditorialPressView: View {
     @Bindable var vm: PressViewModel
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var quickShareItem: ShareableFileItem?
 
     private let columns = [
         GridItem(.adaptive(minimum: 155, maximum: 220), spacing: 20, alignment: .top),
@@ -52,6 +53,12 @@ struct EditorialPressView: View {
         .sheet(isPresented: $vm.showSettings) {
             EditorialSettingsSheetView(vm: vm)
         }
+        #if canImport(UIKit)
+        .sheet(item: $quickShareItem) { file in
+            ActivityShareSheet(fileURL: file.url)
+                .presentationDetents([.medium, .large])
+        }
+        #endif
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
@@ -457,6 +464,37 @@ struct EditorialPressView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            if item.hasEpub {
+                                Button {
+                                    Task {
+                                        if let url = try? await vm.downloadEpubURL(for: item) {
+                                            quickShareItem = ShareableFileItem(url: url)
+                                        }
+                                    }
+                                } label: {
+                                    Label("Share .epub", systemImage: "square.and.arrow.up")
+                                }
+                            }
+                            if let urlString = item.sourceURL, !urlString.isEmpty {
+                                Button {
+                                    Task { await vm.resendItem(item) }
+                                } label: {
+                                    Label("Re-send to Kindle", systemImage: "arrow.clockwise")
+                                }
+                                if let url = URL(string: urlString) {
+                                    Link(destination: url) {
+                                        Label("Open Original", systemImage: "safari")
+                                    }
+                                }
+                            }
+                            Divider()
+                            Button(role: .destructive) {
+                                Task { await vm.deleteItem(item) }
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
                     }
                 }
             }

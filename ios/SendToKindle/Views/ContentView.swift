@@ -4,6 +4,9 @@ struct ContentView: View {
     @State private var vm = PressViewModel()
     @AppStorage(AppUIStyle.storageKey) private var uiStyleRaw: String = AppUIStyle.standard.rawValue
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isEditingLibrary: Bool = false
+    @State private var selectedLibraryIDs: Set<String> = []
+    @State private var isBulkDeleting: Bool = false
 
     private var uiStyle: AppUIStyle {
         AppUIStyle(rawValue: uiStyleRaw) ?? .standard
@@ -137,26 +140,98 @@ struct ContentView: View {
                         .buttonStyle(.plain)
                     }
 
-                    ArchiveGalleryView(vm: vm)
+                    ArchiveGalleryView(
+                        vm: vm,
+                        isEditing: $isEditingLibrary,
+                        selectedIDs: $selectedLibraryIDs
+                    )
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 32)
+                .padding(.bottom, isEditingLibrary ? 84 : 32)
             }
             .background(EInk.groupedBackground)
-            .navigationTitle("Library")
+            .navigationTitle(isEditingLibrary ? (selectedLibraryIDs.isEmpty ? "Select Books" : "\(selectedLibraryIDs.count) Selected") : "Library")
             .searchable(text: $vm.searchQuery, prompt: "Title, author, or source")
             .refreshable {
                 await vm.loadArchive()
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        vm.selectedTab = .send
-                    } label: {
-                        Image(systemName: "plus")
+            .safeAreaInset(edge: .bottom) {
+                if isEditingLibrary {
+                    HStack(spacing: 12) {
+                        Button {
+                            let visibleIDs = Set(vm.filteredArchiveItems.map(\.id))
+                            if selectedLibraryIDs == visibleIDs {
+                                selectedLibraryIDs.removeAll()
+                            } else {
+                                selectedLibraryIDs = visibleIDs
+                            }
+                        } label: {
+                            let allSelected = !vm.filteredArchiveItems.isEmpty
+                                && selectedLibraryIDs.count == vm.filteredArchiveItems.count
+                            Text(allSelected ? "Deselect All" : "Select All")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button(role: .destructive) {
+                            let ids = selectedLibraryIDs
+                            isBulkDeleting = true
+                            Task {
+                                await vm.deleteItems(ids: ids)
+                                selectedLibraryIDs.removeAll()
+                                isBulkDeleting = false
+                                isEditingLibrary = false
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isBulkDeleting {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "trash")
+                                }
+                                Text(selectedLibraryIDs.isEmpty ? "Delete" : "Delete (\(selectedLibraryIDs.count))")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .foregroundStyle(selectedLibraryIDs.isEmpty ? Color.secondary : Color.white)
+                            .background(
+                                Capsule().fill(selectedLibraryIDs.isEmpty ? EInk.controlFill : Color.red)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(selectedLibraryIDs.isEmpty || isBulkDeleting)
                     }
-                    .accessibilityLabel("Send new article")
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(.ultraThinMaterial)
+                }
+            }
+            .toolbar {
+                if !vm.archiveItems.isEmpty {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(isEditingLibrary ? "Done" : "Select") {
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                isEditingLibrary.toggle()
+                                if !isEditingLibrary {
+                                    selectedLibraryIDs.removeAll()
+                                }
+                            }
+                        }
+                    }
+                }
+                if !isEditingLibrary {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            vm.selectedTab = .send
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("Send new article")
+                    }
                 }
             }
         }

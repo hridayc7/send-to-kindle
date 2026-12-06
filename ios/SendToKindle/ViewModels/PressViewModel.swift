@@ -394,6 +394,14 @@ final class PressViewModel {
         }
     }
 
+    func deleteItems(ids: Set<String>) async {
+        guard !ids.isEmpty else { return }
+        let targets = archiveItems.filter { ids.contains($0.id) }
+        for item in targets {
+            await deleteItem(item)
+        }
+    }
+
     // MARK: - Image Attachment
 
     func attachImage(data: Data, name: String, mimeType: String = "image/jpeg") {

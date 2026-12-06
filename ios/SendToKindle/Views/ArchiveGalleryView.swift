@@ -2,6 +2,9 @@ import SwiftUI
 
 struct ArchiveGalleryView: View {
     @Bindable var vm: PressViewModel
+    @Binding var isEditing: Bool
+    @Binding var selectedIDs: Set<String>
+    @State private var quickShareItem: ShareableFileItem?
 
     private let columns = [
         GridItem(.adaptive(minimum: 155, maximum: 220), spacing: 16, alignment: .top),
@@ -89,15 +92,85 @@ struct ArchiveGalleryView: View {
             } else {
                 LazyVGrid(columns: columns, spacing: 20) {
                     ForEach(items) { item in
+                        let isSelected = selectedIDs.contains(item.id)
                         Button {
-                            vm.selectedItem = item
+                            if isEditing {
+                                toggleSelection(item.id)
+                            } else {
+                                vm.selectedItem = item
+                            }
                         } label: {
-                            BookCoverCardView(item: item, vm: vm)
+                            BookCoverCardView(
+                                item: item,
+                                vm: vm,
+                                isEditing: isEditing,
+                                isSelected: isSelected
+                            )
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            if item.hasEpub {
+                                Button {
+                                    Task {
+                                        if let url = try? await vm.downloadEpubURL(for: item) {
+                                            quickShareItem = ShareableFileItem(url: url)
+                                        }
+                                    }
+                                } label: {
+                                    Label("Share .epub", systemImage: "square.and.arrow.up")
+                                }
+                            }
+
+                            if let urlString = item.sourceURL, !urlString.isEmpty {
+                                Button {
+                                    Task { await vm.resendItem(item) }
+                                } label: {
+                                    Label("Re-send to Kindle", systemImage: "arrow.clockwise")
+                                }
+
+                                if let url = URL(string: urlString) {
+                                    Link(destination: url) {
+                                        Label("Open Original", systemImage: "safari")
+                                    }
+                                }
+                            }
+
+                            if !isEditing {
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        isEditing = true
+                                        selectedIDs = [item.id]
+                                    }
+                                } label: {
+                                    Label("Select Multiple…", systemImage: "checkmark.circle")
+                                }
+                            }
+
+                            Divider()
+
+                            Button(role: .destructive) {
+                                Task { await vm.deleteItem(item) }
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
                     }
                 }
             }
+        }
+        #if canImport(UIKit)
+        .sheet(item: $quickShareItem) { file in
+            ActivityShareSheet(fileURL: file.url)
+                .presentationDetents([.medium, .large])
+        }
+        #endif
+    }
+
+    private func toggleSelection(_ id: String) {
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
+        } else {
+            selectedIDs.insert(id)
         }
     }
 }
@@ -105,17 +178,37 @@ struct ArchiveGalleryView: View {
 struct BookCoverCardView: View {
     let item: ArchiveItem
     let vm: PressViewModel
+    var isEditing: Bool = false
+    var isSelected: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ArchivedCoverImageView(item: item, vm: vm)
-                .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(EInk.cardBorder, lineWidth: 0.75)
-                )
-                .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
+            ZStack(alignment: .topTrailing) {
+                ArchivedCoverImageView(item: item, vm: vm)
+                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(isSelected ? Color.primary : EInk.cardBorder, lineWidth: isSelected ? 2.5 : 0.75)
+                    )
+                    .opacity(isEditing && !isSelected ? 0.72 : 1.0)
+                    .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
+
+                if isEditing {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(isSelected ? EInk.primaryButtonFg : Color.white)
+                        .background(
+                            Circle()
+                                .fill(isSelected ? EInk.primaryButtonBg : Color.black.opacity(0.35))
+                                .padding(2)
+                        )
+                        .padding(8)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: isEditing)
+            .animation(.easeOut(duration: 0.12), value: isSelected)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
