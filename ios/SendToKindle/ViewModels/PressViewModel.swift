@@ -18,7 +18,7 @@ final class PressViewModel {
     // Auth & Server config
     var serverBaseURL: String = KeychainStore.serverBaseURL
     var credential: AuthCredential?
-    var isCheckingAuth: Bool = true
+    var isCheckingAuth: Bool = false
     var isUnlocked: Bool = false
     var currentUser: UserProfile?
     var usage: UsageQuota?
@@ -73,6 +73,24 @@ final class PressViewModel {
     private let googleOAuth = GoogleOAuthCoordinator()
     private var timerTask: Task<Void, Never>?
 
+    init() {
+        // Instant optimistic frame-0 launch: hydrate saved Keychain session + disk Library/Profile
+        // so SimpleInk opens in <50ms with zero splash spinner, then syncs silently in background.
+        if let savedCred = KeychainStore.loadCredential() {
+            credential = savedCred
+            isUnlocked = true
+            isCheckingAuth = false
+            archiveItems = LocalLibraryCache.loadArchive()
+            if let cachedProfile = LocalLibraryCache.loadProfile() {
+                applyUserProfile(cachedProfile, persist: false)
+                needsOnboarding = !cachedProfile.onboardingCompleted
+            }
+        } else {
+            isUnlocked = false
+            isCheckingAuth = false
+        }
+    }
+
     var filteredArchiveItems: [ArchiveItem] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return archiveItems.filter { item in
@@ -118,9 +136,6 @@ final class PressViewModel {
     // MARK: - Auth Lifecycle
 
     func bootstrap() async {
-        isCheckingAuth = true
-        defer { isCheckingAuth = false }
-
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if let screen = env["INKSTILL_PREVIEW_SCREEN"], !screen.isEmpty {
@@ -129,20 +144,55 @@ final class PressViewModel {
         }
         #endif
 
-        guard let savedCred = KeychainStore.loadCredential() else {
+        guard let savedCred = credential ?? KeychainStore.loadCredential() else {
             isUnlocked = false
+            isCheckingAuth = false
             return
         }
 
-        do {
-            let status = try await client.verifyAuth(baseURL: serverBaseURL, credential: savedCred)
-            credential = savedCred
+        credential = savedCred
+        isUnlocked = true
+        isCheckingAuth = false
+        PushAndActivityManager.shared.configure(baseURL: serverBaseURL, credential: savedCred)
+
+        // Run auth verification and archive refresh IN PARALLEL without blocking the UI!
+        async let authResult: Result<AuthStatusResponse, Error> = {
+            do {
+                return .success(try await client.verifyAuth(baseURL: serverBaseURL, credential: savedCred))
+            } catch {
+                return .failure(error)
+            }
+        }()
+
+        async let archiveResult: Result<[ArchiveItem], Error> = {
+            do {
+                return .success(try await client.fetchArchive(baseURL: serverBaseURL, credential: savedCred))
+            } catch {
+                return .failure(error)
+            }
+        }()
+
+        let (authRes, archRes) = await (authResult, archiveResult)
+
+        switch authRes {
+        case .success(let status):
             applyAuthStatus(status)
-            isUnlocked = true
-            PushAndActivityManager.shared.configure(baseURL: serverBaseURL, credential: savedCred)
-            await loadArchive()
-        } catch {
-            isUnlocked = false
+        case .failure(KindleAPIError.unauthorized):
+            signOut()
+            return
+        case .failure:
+            // Keep optimistic cached session alive on transient network / cold-start hiccups
+            break
+        }
+
+        switch archRes {
+        case .success(let items):
+            archiveItems = items
+            LocalLibraryCache.saveArchive(items)
+        case .failure(KindleAPIError.unauthorized):
+            signOut()
+        case .failure:
+            break
         }
     }
 
@@ -259,7 +309,8 @@ final class PressViewModel {
     private func applyUserProfile(
         _ user: UserProfile?,
         fallbackSender: String? = nil,
-        fallbackKindle: String? = nil
+        fallbackKindle: String? = nil,
+        persist: Bool = true
     ) {
         currentUser = user
         kindleEmail = user?.kindleEmail ?? fallbackKindle ?? ""
@@ -273,6 +324,9 @@ final class PressViewModel {
             let parsed = CoverMode.fromAPI(styleRaw)
             defaultCoverStyle = parsed
             coverMode = parsed
+        }
+        if persist, let user {
+            LocalLibraryCache.saveProfile(user)
         }
     }
 
@@ -321,6 +375,7 @@ final class PressViewModel {
 
     func signOut() {
         KeychainStore.clearAllCredentials()
+        LocalLibraryCache.clearAll()
         PushAndActivityManager.shared.clearSession()
         credential = nil
         currentUser = nil
@@ -341,11 +396,15 @@ final class PressViewModel {
 
     func loadArchive() async {
         guard isUnlocked, let credential else { return }
-        isLoadingArchive = true
+        if archiveItems.isEmpty {
+            isLoadingArchive = true
+        }
         defer { isLoadingArchive = false }
 
         do {
-            archiveItems = try await client.fetchArchive(baseURL: serverBaseURL, credential: credential)
+            let fetched = try await client.fetchArchive(baseURL: serverBaseURL, credential: credential)
+            archiveItems = fetched
+            LocalLibraryCache.saveArchive(fetched)
         } catch KindleAPIError.unauthorized {
             signOut()
         } catch {
@@ -385,6 +444,7 @@ final class PressViewModel {
         do {
             try await client.deleteArchiveItem(baseURL: serverBaseURL, credential: credential, id: item.id)
             archiveItems.removeAll { $0.id == item.id }
+            LocalLibraryCache.saveArchive(archiveItems)
             if selectedItem?.id == item.id {
                 selectedItem = nil
             }
@@ -604,6 +664,7 @@ final class PressViewModel {
                         lastDeliveredItem = item
                         archiveItems.removeAll { $0.id == item.id }
                         archiveItems.insert(item, at: 0)
+                        LocalLibraryCache.saveArchive(archiveItems)
                     }
 
                     isSending = false

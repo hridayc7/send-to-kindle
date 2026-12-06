@@ -548,8 +548,8 @@ import UIKit
 import AppKit
 #endif
 
-/// Thread-safe cover cache storing both raw JPEG data and pre-decoded PlatformImage
-/// so SwiftUI grids render covers synchronously on frame 0 with zero main-thread decode hitching.
+/// Thread-safe cover cache with RAM + Disk persistence (`Caches/SimpleInkCache/covers/`).
+/// Pre-decodes UIImage/NSImage so Library covers render synchronously on frame 0 with zero flicker.
 final class CoverMemoryCache: @unchecked Sendable {
     static let shared = CoverMemoryCache()
     private let dataCache = NSCache<NSString, NSData>()
@@ -558,18 +558,51 @@ final class CoverMemoryCache: @unchecked Sendable {
     #elseif canImport(AppKit)
     private let imageCache = NSCache<NSString, NSImage>()
     #endif
+    private let ioQueue = DispatchQueue(label: "com.hridayc.simpleink.covercache", qos: .utility)
+
+    private var coversDirectory: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("SimpleInkCache", isDirectory: true)
+            .appendingPathComponent("covers", isDirectory: true)
+    }
+
+    private func diskURL(forKey key: String) -> URL? {
+        let safe = key.replacingOccurrences(of: "/", with: "_")
+        return coversDirectory?.appendingPathComponent("\(safe).jpg")
+    }
 
     func data(forKey key: String) -> Data? {
-        dataCache.object(forKey: key as NSString) as Data?
+        if let mem = dataCache.object(forKey: key as NSString) as Data? {
+            return mem
+        }
+        if let url = diskURL(forKey: key), let diskData = try? Data(contentsOf: url) {
+            dataCache.setObject(diskData as NSData, forKey: key as NSString)
+            return diskData
+        }
+        return nil
     }
 
     #if canImport(UIKit)
     func image(forKey key: String) -> UIImage? {
-        imageCache.object(forKey: key as NSString)
+        if let mem = imageCache.object(forKey: key as NSString) {
+            return mem
+        }
+        if let diskData = data(forKey: key), let decoded = UIImage(data: diskData) {
+            imageCache.setObject(decoded, forKey: key as NSString)
+            return decoded
+        }
+        return nil
     }
     #elseif canImport(AppKit)
     func image(forKey key: String) -> NSImage? {
-        imageCache.object(forKey: key as NSString)
+        if let mem = imageCache.object(forKey: key as NSString) {
+            return mem
+        }
+        if let diskData = data(forKey: key), let decoded = NSImage(data: diskData) {
+            imageCache.setObject(decoded, forKey: key as NSString)
+            return decoded
+        }
+        return nil
     }
     #endif
 
@@ -584,5 +617,79 @@ final class CoverMemoryCache: @unchecked Sendable {
             imageCache.setObject(decoded, forKey: key as NSString)
         }
         #endif
+
+        guard let dir = coversDirectory, let fileURL = diskURL(forKey: key) else { return }
+        ioQueue.async {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    func clearAll() {
+        dataCache.removeAllObjects()
+        imageCache.removeAllObjects()
+        if let dir = coversDirectory {
+            ioQueue.async {
+                try? FileManager.default.removeItem(at: dir)
+            }
+        }
+    }
+}
+
+/// Lightweight local JSON cache for instant frame-0 Library & Profile rendering on app launch.
+enum LocalLibraryCache {
+    private static let ioQueue = DispatchQueue(label: "com.hridayc.simpleink.libcache", qos: .utility)
+
+    private static var cacheRoot: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("SimpleInkCache", isDirectory: true)
+    }
+
+    private static var archiveURL: URL? { cacheRoot?.appendingPathComponent("archive.json") }
+    private static var profileURL: URL? { cacheRoot?.appendingPathComponent("profile.json") }
+
+    static func loadArchive() -> [ArchiveItem] {
+        guard let url = archiveURL,
+              let data = try? Data(contentsOf: url),
+              let items = try? JSONDecoder().decode([ArchiveItem].self, from: data) else {
+            return []
+        }
+        return items
+    }
+
+    static func saveArchive(_ items: [ArchiveItem]) {
+        guard let root = cacheRoot, let url = archiveURL else { return }
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        ioQueue.async {
+            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func loadProfile() -> UserProfile? {
+        guard let url = profileURL,
+              let data = try? Data(contentsOf: url),
+              let profile = try? JSONDecoder().decode(UserProfile.self, from: data) else {
+            return nil
+        }
+        return profile
+    }
+
+    static func saveProfile(_ profile: UserProfile) {
+        guard let root = cacheRoot, let url = profileURL else { return }
+        guard let data = try? JSONEncoder().encode(profile) else { return }
+        ioQueue.async {
+            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func clearAll() {
+        CoverMemoryCache.shared.clearAll()
+        if let root = cacheRoot {
+            ioQueue.async {
+                try? FileManager.default.removeItem(at: root)
+            }
+        }
     }
 }
