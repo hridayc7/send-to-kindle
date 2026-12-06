@@ -19,7 +19,7 @@ struct BookDetailSheetView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(Color.black.opacity(0.12), lineWidth: 0.75)
+                                .stroke(EInk.cardBorder, lineWidth: 0.75)
                         )
                         .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
 
@@ -44,7 +44,7 @@ struct BookDetailSheetView: View {
                             .foregroundStyle(.primary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(14)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
 
                     // Action Buttons
@@ -56,7 +56,7 @@ struct BookDetailSheetView: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     if isPreparingEpub {
-                                        ProgressView().controlSize(.small).tint(.white)
+                                        ProgressView().controlSize(.small).tint(EInk.primaryButtonFg)
                                     } else {
                                         Image(systemName: "square.and.arrow.up")
                                     }
@@ -65,8 +65,8 @@ struct BookDetailSheetView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .foregroundStyle(.white)
-                                .background(EInk.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(EInk.primaryButtonFg)
+                                .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
                             .disabled(isPreparingEpub)
@@ -104,7 +104,7 @@ struct BookDetailSheetView: View {
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 12)
                                         .foregroundStyle(.primary)
-                                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
 
                                 Button {
@@ -116,7 +116,7 @@ struct BookDetailSheetView: View {
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 12)
                                         .foregroundStyle(.primary)
-                                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(vm.isSending)
@@ -134,7 +134,7 @@ struct BookDetailSheetView: View {
                             metaRow("Kindle", item.kindleEmail.isEmpty ? vm.kindleEmail : item.kindleEmail)
                         }
                     }
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     // Remove button
                     Button(role: .destructive) {
@@ -149,13 +149,13 @@ struct BookDetailSheetView: View {
                             .font(.subheadline.weight(.medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .disabled(isDeleting)
                 }
                 .padding(16)
             }
-            .background(surfaceGroupedBackground)
+            .background(EInk.groupedBackground)
             .navigationTitle("Book Details")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -166,20 +166,12 @@ struct BookDetailSheetView: View {
                 }
             }
         }
-        .preferredColorScheme(.light)
+        .tint(.primary)
         #if canImport(UIKit)
         .sheet(item: $epubShareItem) { file in
             ActivityShareSheet(fileURL: file.url)
                 .presentationDetents([.medium, .large])
         }
-        #endif
-    }
-
-    private var surfaceGroupedBackground: Color {
-        #if os(iOS)
-        return Color(uiColor: .systemGroupedBackground)
-        #else
-        return EInk.paperSubtle
         #endif
     }
 

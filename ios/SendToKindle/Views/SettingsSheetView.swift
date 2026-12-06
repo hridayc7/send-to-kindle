@@ -44,9 +44,9 @@ struct SettingsSheetView: View {
                     HStack(spacing: 14) {
                         Text(userInitials)
                             .font(.headline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(EInk.primaryButtonFg)
                             .frame(width: 46, height: 46)
-                            .background(EInk.ink, in: Circle())
+                            .background(EInk.primaryButtonBg, in: Circle())
 
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
@@ -56,10 +56,10 @@ struct SettingsSheetView: View {
 
                                 Text(vm.usage?.isUnlimited == true ? "OWNER" : "BETA")
                                     .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(EInk.primaryButtonFg)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(EInk.ink, in: Capsule())
+                                    .background(EInk.primaryButtonBg, in: Capsule())
                             }
                             if !user.email.isEmpty {
                                 Text(user.email)
@@ -261,7 +261,7 @@ struct SettingsSheetView: View {
                     .foregroundStyle(.secondary)
             }
             ProgressView(value: min(1.0, Double(used) / Double(limit)))
-                .tint(EInk.ink)
+                .tint(.primary)
         }
         .padding(.vertical, 2)
     }

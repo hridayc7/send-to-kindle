@@ -9,7 +9,7 @@ struct InAppSafariView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let vc = SFSafariViewController(url: url)
-        vc.preferredControlTintColor = .black
+        vc.preferredControlTintColor = .label
         return vc
     }
 
@@ -45,7 +45,7 @@ struct KindleOnboardingView: View {
                 CoverStylePickerView(selection: $selectedCoverStyle, isDisabled: isSaving)
             }
             .padding(16)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             // Step 2: Approve Personal Sender Email
             VStack(alignment: .leading, spacing: 10) {
@@ -74,7 +74,7 @@ struct KindleOnboardingView: View {
                     .font(.subheadline.weight(.semibold))
                 }
                 .padding(12)
-                .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 #if canImport(SafariServices) && canImport(UIKit)
                 Button {
@@ -84,7 +84,7 @@ struct KindleOnboardingView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
-                        .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 #else
@@ -93,13 +93,13 @@ struct KindleOnboardingView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
-                        .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 #endif
             }
             .padding(16)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             // Step 3: Enter @kindle.com address
             VStack(alignment: .leading, spacing: 12) {
@@ -114,7 +114,7 @@ struct KindleOnboardingView: View {
                     #endif
                     .autocorrectionDisabled()
                     .padding(12)
-                    .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 if let errorMessage {
                     Text(errorMessage)
@@ -122,6 +122,7 @@ struct KindleOnboardingView: View {
                         .foregroundStyle(.red)
                 }
 
+                let isEmailEmpty = kindleEmailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button {
                     Task { await saveEmail() }
                 } label: {
@@ -129,17 +130,17 @@ struct KindleOnboardingView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isEmailEmpty ? Color.secondary : EInk.primaryButtonFg)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(kindleEmailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray.opacity(0.4) : EInk.ink)
+                                .fill(isEmailEmpty ? EInk.controlFill : EInk.primaryButtonBg)
                         )
                 }
                 .buttonStyle(.plain)
-                .disabled(isSaving || kindleEmailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isSaving || isEmailEmpty)
             }
             .padding(16)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             Button {
                 Task { await skipEmailSetup() }

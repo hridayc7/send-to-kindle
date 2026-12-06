@@ -21,14 +21,14 @@ struct ArchiveGalleryView: View {
                                 .font(.subheadline.weight(active ? .semibold : .medium))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
-                                .foregroundStyle(active ? Color.white : Color.primary)
+                                .foregroundStyle(active ? EInk.primaryButtonFg : Color.primary)
                                 .background(
                                     Capsule()
-                                        .fill(active ? EInk.ink : Color.white)
+                                        .fill(active ? EInk.primaryButtonBg : EInk.cardBackground)
                                 )
                                 .overlay(
                                     Capsule()
-                                        .stroke(active ? Color.clear : Color.black.opacity(0.08), lineWidth: 1)
+                                        .stroke(active ? Color.clear : EInk.cardBorder, lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -40,7 +40,7 @@ struct ArchiveGalleryView: View {
             let items = vm.filteredArchiveItems
             if vm.isLoadingArchive && vm.archiveItems.isEmpty {
                 VStack(spacing: 12) {
-                    ProgressView().tint(EInk.ink)
+                    ProgressView().tint(.primary)
                     Text("Loading your library…")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -75,8 +75,8 @@ struct ArchiveGalleryView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 10)
-                                .foregroundStyle(.white)
-                                .background(EInk.ink, in: Capsule())
+                                .foregroundStyle(EInk.primaryButtonFg)
+                                .background(EInk.primaryButtonBg, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 4)
@@ -85,7 +85,7 @@ struct ArchiveGalleryView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 48)
                 .padding(.horizontal, 20)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
                 LazyVGrid(columns: columns, spacing: 20) {
                     ForEach(items) { item in
@@ -113,7 +113,7 @@ struct BookCoverCardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.black.opacity(0.1), lineWidth: 0.75)
+                        .stroke(EInk.cardBorder, lineWidth: 0.75)
                 )
                 .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
 

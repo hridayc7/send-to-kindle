@@ -54,7 +54,7 @@ struct HeroSendBarView: View {
                         .buttonStyle(.plain)
                     }
                     .padding(10)
-                    .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
 
                 Divider()
@@ -67,7 +67,7 @@ struct HeroSendBarView: View {
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(EInk.paperSubtle, in: Capsule())
+                            .background(EInk.controlFill, in: Capsule())
                     }
                     .buttonStyle(.plain)
 
@@ -76,7 +76,7 @@ struct HeroSendBarView: View {
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(EInk.paperSubtle, in: Capsule())
+                            .background(EInk.controlFill, in: Capsule())
                     }
                     .buttonStyle(.plain)
 
@@ -93,7 +93,7 @@ struct HeroSendBarView: View {
                 }
             }
             .padding(16)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             // Cover Style Selector Card
             VStack(alignment: .leading, spacing: 10) {
@@ -114,7 +114,7 @@ struct HeroSendBarView: View {
                 .pickerStyle(.segmented)
             }
             .padding(16)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             // Destination summary
             HStack(spacing: 8) {
@@ -160,7 +160,7 @@ struct HeroSendBarView: View {
                     if vm.isSending {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
+                            .tint(EInk.primaryButtonFg)
                     } else {
                         Image(systemName: "paperplane.fill")
                     }
@@ -169,10 +169,10 @@ struct HeroSendBarView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 15)
-                .foregroundStyle(.white)
+                .foregroundStyle(vm.canSubmit ? EInk.primaryButtonFg : Color.secondary)
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(vm.canSubmit ? EInk.ink : Color.gray.opacity(0.4))
+                        .fill(vm.canSubmit ? EInk.primaryButtonBg : EInk.controlFill)
                 )
             }
             .buttonStyle(.plain)
@@ -182,7 +182,7 @@ struct HeroSendBarView: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.title3)
-                    .foregroundStyle(EInk.ink)
+                    .foregroundStyle(.primary)
                     .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -195,7 +195,7 @@ struct HeroSendBarView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .animation(.easeOut(duration: 0.2), value: vm.isLiveStageVisible)
         .onChange(of: selectedPhotoItem) { _, newItem in
@@ -253,8 +253,8 @@ struct HeroSendBarView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .foregroundStyle(.white)
-                                .background(EInk.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .foregroundStyle(EInk.primaryButtonFg)
+                                .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
@@ -267,7 +267,7 @@ struct HeroSendBarView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .foregroundStyle(.primary)
-                            .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
@@ -275,7 +275,7 @@ struct HeroSendBarView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "bell.badge.fill")
                         .font(.title2)
-                        .foregroundStyle(EInk.ink)
+                        .foregroundStyle(.primary)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Generating now")
@@ -292,7 +292,7 @@ struct HeroSendBarView: View {
                 }
 
                 ProgressView(value: progressFraction)
-                    .tint(EInk.ink)
+                    .tint(.primary)
 
                 Text("Generation will still complete if you close SimpleInk — we'll send you a notification when it's ready.")
                     .font(.caption)
@@ -307,15 +307,15 @@ struct HeroSendBarView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .foregroundStyle(.primary)
-                            .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
         .padding(16)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+        .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
     }
 
     private var progressFraction: Double {

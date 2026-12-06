@@ -14,7 +14,7 @@ struct ContentView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 32)
                 }
-                .background(surfaceGroupedBackground)
+                .background(EInk.groupedBackground)
             } else if vm.needsOnboarding {
                 NavigationStack {
                     ScrollView {
@@ -22,7 +22,7 @@ struct ContentView: View {
                             .padding(.horizontal, 20)
                             .padding(.vertical, 16)
                     }
-                    .background(surfaceGroupedBackground)
+                    .background(EInk.groupedBackground)
                     .navigationTitle("Welcome to SimpleInk")
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
@@ -32,7 +32,7 @@ struct ContentView: View {
                 mainTabView
             }
         }
-        .tint(EInk.ink)
+        .tint(.primary)
         .sheet(item: $vm.selectedItem) { item in
             BookDetailSheetView(item: item, vm: vm)
         }
@@ -52,15 +52,6 @@ struct ContentView: View {
                 Task { await vm.openBookByID(itemID) }
             }
         }
-        .preferredColorScheme(.light)
-    }
-
-    private var surfaceGroupedBackground: Color {
-        #if os(iOS)
-        return Color(uiColor: .systemGroupedBackground)
-        #else
-        return EInk.paperSubtle
-        #endif
     }
 
     private var loadingView: some View {
@@ -71,17 +62,17 @@ struct ContentView: View {
                 .scaledToFit()
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
 
             ProgressView()
-                .tint(EInk.ink)
+                .tint(.primary)
 
             Text("Opening SimpleInk…")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(surfaceGroupedBackground)
+        .background(EInk.groupedBackground)
     }
 
     private var mainTabView: some View {
@@ -117,7 +108,7 @@ struct ContentView: View {
                             HStack(spacing: 12) {
                                 ProgressView()
                                     .controlSize(.small)
-                                    .tint(EInk.ink)
+                                    .tint(.primary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Generating now")
                                         .font(.subheadline.weight(.semibold))
@@ -133,8 +124,8 @@ struct ContentView: View {
                                     .foregroundStyle(.tertiary)
                             }
                             .padding(14)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+                            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
                         }
                         .buttonStyle(.plain)
                     }
@@ -145,7 +136,7 @@ struct ContentView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
-            .background(surfaceGroupedBackground)
+            .background(EInk.groupedBackground)
             .navigationTitle("Library")
             .searchable(text: $vm.searchQuery, prompt: "Title, author, or source")
             .refreshable {
@@ -172,7 +163,7 @@ struct ContentView: View {
                     .padding(.top, 12)
                     .padding(.bottom, 32)
             }
-            .background(surfaceGroupedBackground)
+            .background(EInk.groupedBackground)
             .navigationTitle("Send")
         }
     }

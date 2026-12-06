@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PassphraseGateView: View {
     @Bindable var vm: PressViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var passphrase: String = ""
     @State private var showPassphraseOption: Bool = false
 
@@ -37,7 +38,7 @@ struct PassphraseGateView: View {
                 } onCompletion: { result in
                     Task { await vm.handleAppleSignInResult(result) }
                 }
-                .signInWithAppleButtonStyle(.black)
+                .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
                 .frame(height: 50)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .disabled(vm.isSigningIn)
@@ -55,10 +56,10 @@ struct PassphraseGateView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                     .foregroundStyle(.primary)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.black.opacity(0.14), lineWidth: 1)
+                            .stroke(EInk.cardBorder, lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -88,8 +89,8 @@ struct PassphraseGateView: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .foregroundStyle(.white)
-                        .background(EInk.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .foregroundStyle(EInk.primaryButtonFg)
+                        .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .buttonStyle(.plain)
                         .disabled(vm.isSigningIn || passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -100,7 +101,7 @@ struct PassphraseGateView: View {
                 .padding(.top, 6)
             }
             .padding(20)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .frame(maxWidth: 420)
 
             Spacer(minLength: 40)

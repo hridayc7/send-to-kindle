@@ -21,6 +21,7 @@ extension Image {
 }
 
 enum EInk {
+    // Fixed paper-and-ink palette for miniature E-Ink book cover previews
     static let paper = Color.white
     static let paperSubtle = Color(red: 0.973, green: 0.973, blue: 0.965) // #F8F8F6
     static let ink = Color(red: 0.067, green: 0.067, blue: 0.067)         // #111111
@@ -28,6 +29,22 @@ enum EInk {
     static let inkMuted = Color(red: 0.463, green: 0.463, blue: 0.463)    // #767676
     static let ruleSoft = Color(red: 0.875, green: 0.875, blue: 0.851)    // #DFDFD9
     static let skeleton = Color(red: 0.918, green: 0.918, blue: 0.898)    // #EAEAE5
+
+    // Adaptive Light & Dark Mode semantic tokens for native iOS / macOS chrome
+    #if os(iOS)
+    static let groupedBackground = Color(uiColor: .systemGroupedBackground)
+    static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
+    static let controlFill = Color(uiColor: .tertiarySystemFill)
+    static let primaryButtonBg = Color.primary
+    static let primaryButtonFg = Color(uiColor: .systemBackground)
+    #else
+    static let groupedBackground = Color(nsColor: .windowBackgroundColor)
+    static let cardBackground = Color(nsColor: .controlBackgroundColor)
+    static let controlFill = Color.primary.opacity(0.06)
+    static let primaryButtonBg = Color.primary
+    static let primaryButtonFg = Color(nsColor: .windowBackgroundColor)
+    #endif
+    static let cardBorder = Color.primary.opacity(0.12)
 }
 
 // MARK: - Reusable Print Modifiers & Button Styles

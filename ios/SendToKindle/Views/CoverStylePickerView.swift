@@ -20,35 +20,35 @@ struct CoverStylePickerView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(isSelected ? EInk.ink : Color.black.opacity(0.12), lineWidth: isSelected ? 2 : 1)
+                                    .stroke(isSelected ? Color.primary : EInk.cardBorder, lineWidth: isSelected ? 2 : 1)
                             )
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
                                 Text(style.displayTitle)
                                     .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundStyle(EInk.ink)
+                                    .foregroundStyle(.primary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.85)
                                 Spacer(minLength: 0)
                                 if isSelected {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundStyle(EInk.ink)
+                                        .foregroundStyle(.primary)
                                 }
                             }
                             Text(style.shortDescription)
                                 .font(.system(size: 10))
-                                .foregroundStyle(EInk.inkMuted)
+                                .foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(8)
-                    .background(isSelected ? EInk.paperSubtle : EInk.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(isSelected ? EInk.controlFill : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(isSelected ? EInk.ink : Color.black.opacity(0.1), lineWidth: isSelected ? 1.75 : 1)
+                            .stroke(isSelected ? Color.primary : EInk.cardBorder, lineWidth: isSelected ? 1.75 : 1)
                     )
                 }
                 .buttonStyle(.plain)

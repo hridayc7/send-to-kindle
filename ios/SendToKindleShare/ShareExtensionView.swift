@@ -321,7 +321,7 @@ struct ShareExtensionView: View {
                 VStack(spacing: 16) {
                     if model.isExtracting {
                         VStack(spacing: 12) {
-                            ProgressView().tint(EInk.ink)
+                            ProgressView().tint(.primary)
                             Text("Reading shared item…")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -338,7 +338,7 @@ struct ShareExtensionView: View {
                 }
                 .padding(16)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(EInk.groupedBackground)
             .navigationTitle("SimpleInk")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -349,8 +349,7 @@ struct ShareExtensionView: View {
                 }
             }
         }
-        .tint(EInk.ink)
-        .preferredColorScheme(.light)
+        .tint(.primary)
         .sheet(item: $epubShareItem) { file in
             ActivityShareSheet(fileURL: file.url)
                 .presentationDetents([.medium, .large])
@@ -379,8 +378,8 @@ struct ShareExtensionView: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .foregroundStyle(.white)
-                .background(EInk.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .foregroundStyle(EInk.primaryButtonFg)
+                .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .buttonStyle(.plain)
                 .disabled(model.isUnlocking || model.passphraseInput.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -392,7 +391,7 @@ struct ShareExtensionView: View {
             }
         }
         .padding(16)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var composeView: some View {
@@ -435,7 +434,7 @@ struct ShareExtensionView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             // Cover style selector
             VStack(alignment: .leading, spacing: 8) {
@@ -450,7 +449,7 @@ struct ShareExtensionView: View {
                 .pickerStyle(.segmented)
             }
             .padding(16)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             if let err = model.sendError {
                 Text(err)
@@ -468,8 +467,8 @@ struct ShareExtensionView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
-                    .foregroundStyle(.white)
-                    .background(EInk.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .foregroundStyle(EInk.primaryButtonFg)
+                    .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled({
@@ -496,7 +495,7 @@ struct ShareExtensionView: View {
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 Button {
                     Task { await model.send() }
@@ -505,8 +504,8 @@ struct ShareExtensionView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .foregroundStyle(.white)
-                        .background(EInk.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(EInk.primaryButtonFg)
+                        .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
             } else if model.isDelivered {
@@ -520,9 +519,9 @@ struct ShareExtensionView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(Color.black.opacity(0.1), lineWidth: 0.75)
+                                    .stroke(EInk.cardBorder, lineWidth: 0.75)
                             )
-                            .shadow(color: .black.opacity(0.1), radius: 8, y: 4)
+                            .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
                     } else {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 42))
@@ -539,7 +538,7 @@ struct ShareExtensionView: View {
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 VStack(spacing: 10) {
                     if let item = model.deliveredItem, item.hasEpub {
@@ -560,7 +559,7 @@ struct ShareExtensionView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
                             .foregroundStyle(.primary)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .disabled(isPreparingEpub)
@@ -573,8 +572,8 @@ struct ShareExtensionView: View {
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .foregroundStyle(.white)
-                            .background(EInk.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .foregroundStyle(EInk.primaryButtonFg)
+                            .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
@@ -583,11 +582,11 @@ struct ShareExtensionView: View {
                 VStack(spacing: 14) {
                     ZStack {
                         Circle()
-                            .fill(EInk.paperSubtle)
+                            .fill(EInk.controlFill)
                             .frame(width: 60, height: 60)
                         Image(systemName: "bell.badge.fill")
                             .font(.system(size: 26))
-                            .foregroundStyle(EInk.ink)
+                            .foregroundStyle(.primary)
                     }
 
                     VStack(spacing: 6) {
@@ -609,7 +608,7 @@ struct ShareExtensionView: View {
                     }
 
                     ProgressView(value: model.progressFraction)
-                        .tint(EInk.ink)
+                        .tint(.primary)
                         .padding(.horizontal, 8)
 
                     Text("Generation will still complete if you close this — we'll send you a notification when your book is ready.")
@@ -620,7 +619,7 @@ struct ShareExtensionView: View {
                 }
                 .padding(22)
                 .frame(maxWidth: .infinity)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 if model.isQueuedInCloud {
                     Button {
@@ -635,8 +634,8 @@ struct ShareExtensionView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
-                        .foregroundStyle(.white)
-                        .background(EInk.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(EInk.primaryButtonFg)
+                        .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
