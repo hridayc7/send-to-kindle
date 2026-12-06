@@ -525,6 +525,7 @@ struct EditorialSettingsSheetView: View {
     @State private var selectedCoverStyle: CoverMode = .sketch
     @State private var copiedSender: Bool = false
     @State private var showAmazonSettings: Bool = false
+    @State private var showSetupGuide: Bool = false
     @State private var isSaving: Bool = false
     @State private var isSavingStyle: Bool = false
     @State private var savedBanner: Bool = false
@@ -753,6 +754,41 @@ struct EditorialSettingsSheetView: View {
                     #endif
                 }
 
+                // 6.5 Kindle & Share Sheet Setup Guide
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("HELP & SETUP").eyebrowStyle()
+
+                    Button {
+                        showSetupGuide = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "book.pages")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(EInk.paper)
+                                .frame(width: 32, height: 32)
+                                .background(EInk.ink)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Kindle & Share Sheet Setup Guide")
+                                    .font(.system(size: 14, weight: .semibold, design: .serif))
+                                    .foregroundStyle(EInk.ink)
+                                Text("3-step visual guide · @kindle.com, sender & Share Sheet")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(EInk.inkMid)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(EInk.inkMid)
+                        }
+                        .padding(12)
+                        .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Divider().overlay(EInk.ruleSoft)
 
                 // 7. Sign Out & Delete
@@ -802,6 +838,9 @@ struct EditorialSettingsSheetView: View {
             InAppSafariView(url: KindleOnboardingView.amazonPersonalDocsURL).ignoresSafeArea()
         }
         #endif
+        .sheet(isPresented: $showSetupGuide) {
+            SetupGuideCardsView(vm: vm)
+        }
         .alert("Delete SimpleInk Account?", isPresented: $showDeleteConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Delete Permanently", role: .destructive) {

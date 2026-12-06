@@ -45,7 +45,8 @@ def test_send_epub_to_kindle_tls_587_and_deletes_temp_file(base_settings: Settin
 
     sent_msg = mock_smtp_instance.send_message.call_args.args[0]
     assert sent_msg["To"] == "hridayc_KDCMPX@kindle.com"
-    assert sent_msg["From"] == "sender@example.com"
+    assert sent_msg["From"] == "SimpleInk <sender@example.com>"
+    assert sent_msg["Reply-To"] == "sender@example.com"
     assert sent_msg["Subject"] == "Kindle Delivery Test"
 
     attachments = list(sent_msg.iter_attachments())

@@ -34,6 +34,23 @@ class AuthError(RuntimeError):
 
 VALID_USER_COVER_STYLES = {"sketch", "woodcut", "minimal"}
 
+SENDER_HANDLE_MIN_LEN = 3
+SENDER_HANDLE_MAX_LEN = 24
+_SENDER_HANDLE_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$")
+RESERVED_SENDER_HANDLES = frozenset(
+    {
+        "postmaster",
+        "abuse",
+        "mailer-daemon",
+        "hostmaster",
+        "webmaster",
+        "noreply",
+        "no-reply",
+        "bounce",
+        "bounces",
+    }
+)
+
 
 def utc_today_key() -> str:
     """Return current UTC calendar day string YYYY-MM-DD."""
@@ -45,19 +62,40 @@ def utc_month_key() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
+def validate_sender_handle(raw_handle: str) -> str:
+    """Validate and normalize a custom per-user sender handle (3-24 lowercase alphanumeric + hyphen chars)."""
+    handle = (raw_handle or "").strip().lower()
+    if len(handle) < SENDER_HANDLE_MIN_LEN or len(handle) > SENDER_HANDLE_MAX_LEN:
+        raise ValueError(
+            f"Sender handle must be between {SENDER_HANDLE_MIN_LEN} and {SENDER_HANDLE_MAX_LEN} characters."
+        )
+    if "--" in handle or not _SENDER_HANDLE_RE.match(handle):
+        raise ValueError(
+            "Sender handle may only contain lowercase letters, numbers, and single hyphens, "
+            "and must start and end with a letter or number."
+        )
+    if handle in RESERVED_SENDER_HANDLES:
+        raise ValueError("That sender handle is reserved. Please choose another.")
+    return handle
+
+
 def generate_personal_sender_email(
     uid: str,
     display_name: str = "",
     email: str = "",
     domain: str = "",
+    *,
+    attempt: int = 0,
 ) -> str:
-    """Derive a deterministic, memorable per-user sender address like 'hriday-7a2f@mail.simpleink.app'."""
+    """Derive a deterministic, collision-safe per-user sender address like 'hriday-7a2f@mail.simpleink.app'."""
     clean_domain = (domain or "").strip().lower().lstrip("@")
     if not clean_domain:
         return ""
     seed = (display_name or "").strip() or (email.split("@")[0] if "@" in (email or "") else "") or "reader"
     slug = re.sub(r"[^a-z0-9]+", "", seed.lower())[:14] or "reader"
-    suffix = hashlib.sha256(f"simpleink-sender:{uid}".encode("utf-8")).hexdigest()[:4]
+    hash_input = f"simpleink-sender:{uid}" if attempt <= 0 else f"simpleink-sender:{uid}:{attempt}"
+    suffix_len = 4 if attempt < 5 else 6
+    suffix = hashlib.sha256(hash_input.encode("utf-8")).hexdigest()[:suffix_len]
     return f"{slug}-{suffix}@{clean_domain}"
 
 
@@ -81,12 +119,14 @@ class UserProfile:
     apns_device_token: str = ""
     live_activity_start_token: str = ""
     personal_sender_email: str = ""
+    sender_delivery_warning: str = ""
 
     def resolve_sender_email(self, settings: Settings | None = None, fallback: str = "") -> str:
         """Return the user's personalized @mail.simpleink.app sender if domain is configured, else fallback."""
-        domain = (settings.sender_email_domain if settings else "").strip()
+        domain = (settings.sender_email_domain if settings else "").strip().lower().lstrip("@")
         if domain:
-            if self.personal_sender_email and self.personal_sender_email.lower().endswith(f"@{domain.lower()}"):
+            if self.personal_sender_email and self.personal_sender_email.strip().lower().endswith(f"@{domain}"):
+                self.personal_sender_email = self.personal_sender_email.strip().lower()
                 return self.personal_sender_email
             generated = generate_personal_sender_email(
                 self.uid,
@@ -136,7 +176,17 @@ class UserProfile:
         style = (self.cover_style or "sketch").strip().lower()
         if style not in VALID_USER_COVER_STYLES:
             style = "sketch"
+        domain = (settings.sender_email_domain if settings else "").strip().lower().lstrip("@")
+        sender_domain_configured = bool(domain)
         effective_sender = self.resolve_sender_email(settings, fallback=sender_email)
+        if sender_domain_configured:
+            personal_sender = (
+                self.personal_sender_email.strip().lower()
+                if self.personal_sender_email.strip().lower().endswith(f"@{domain}")
+                else ""
+            )
+        else:
+            personal_sender = "" if settings is not None else (self.personal_sender_email or "").strip().lower()
         return {
             "uid": self.uid,
             "provider": self.provider,
@@ -146,6 +196,9 @@ class UserProfile:
             "onboarding_completed": self.onboarding_completed,
             "created_at": self.created_at,
             "sender_email": effective_sender,
+            "personal_sender_email": personal_sender,
+            "sender_domain_configured": sender_domain_configured,
+            "sender_delivery_warning": self.sender_delivery_warning or "",
             "cover_style": style,
             "push_registered": bool(self.apns_device_token),
             "usage": self.usage_dict(settings),

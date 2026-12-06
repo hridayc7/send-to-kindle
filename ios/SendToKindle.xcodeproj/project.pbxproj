@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		075E028F49CC496E1960FBAB /* KindleModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11E41C129A70EF3A5DF3454 /* KindleModels.swift */; };
 		0CAD18C60CD87CFD08095592 /* KindleOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */; };
+		14A0BD1C80F19B93DC710A52 /* SetupGuideCardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0754DE859ED5278A030444CE /* SetupGuideCardsView.swift */; };
 		1BD633D24A083FFDE6C09EAD /* KindleAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A35A2334CF4A51B4FB1528 /* KindleAPIClient.swift */; };
 		281375F4155AFFCDD8278030 /* KindleAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A35A2334CF4A51B4FB1528 /* KindleAPIClient.swift */; };
 		2B09508881BA2F68EAF71DB9 /* PassphraseGateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78CD803EC94092CCD919FE69 /* PassphraseGateView.swift */; };
@@ -59,6 +60,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0754DE859ED5278A030444CE /* SetupGuideCardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupGuideCardsView.swift; sourceTree = "<group>"; };
 		0EAAC49FE1FB9F4726D77E49 /* PressViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PressViewModel.swift; sourceTree = "<group>"; };
 		1E4922C72B8BEFB89AC2675C /* HeroSendBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeroSendBarView.swift; sourceTree = "<group>"; };
 		2670AFACB53BE781D88FC21F /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -107,6 +109,7 @@
 				C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */,
 				78CD803EC94092CCD919FE69 /* PassphraseGateView.swift */,
 				FA69AF9AD88D69CCA186DE46 /* SettingsSheetView.swift */,
+				0754DE859ED5278A030444CE /* SetupGuideCardsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -288,6 +291,7 @@
 				4227130FFA9E719DEB2F08D8 /* PushAndActivityManager.swift in Sources */,
 				42633D4885448294DD8718CF /* SendToKindleApp.swift in Sources */,
 				3769676F290343A9B59A95EC /* SettingsSheetView.swift in Sources */,
+				14A0BD1C80F19B93DC710A52 /* SetupGuideCardsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

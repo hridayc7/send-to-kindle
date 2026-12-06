@@ -23,6 +23,7 @@ struct KindleOnboardingView: View {
     @State private var kindleEmailInput: String = ""
     @State private var copiedSender: Bool = false
     @State private var showAmazonSettings: Bool = false
+    @State private var showSetupGuide: Bool = false
     @State private var isSaving: Bool = false
     @State private var errorMessage: String?
 
@@ -37,6 +38,42 @@ struct KindleOnboardingView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+
+            // Visual Setup Guide (3 Swipeable Cards)
+            Button {
+                showSetupGuide = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "book.pages")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(EInk.primaryButtonFg)
+                        .frame(width: 36, height: 36)
+                        .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Visual Setup Guide (3 Steps)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("Find @kindle.com, approve sender & pin Share Sheet")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(14)
+                .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(EInk.cardBorder, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
 
             // Step 1: Cover Style
             VStack(alignment: .leading, spacing: 10) {
@@ -168,6 +205,9 @@ struct KindleOnboardingView: View {
                 .ignoresSafeArea()
         }
         #endif
+        .sheet(isPresented: $showSetupGuide) {
+            SetupGuideCardsView(vm: vm)
+        }
     }
 
     private func saveEmail() async {

@@ -125,11 +125,35 @@ class Settings(BaseSettings):
     )
     resend_api_key: str = Field(
         default="",
-        description="Optional Resend API key for transactional email via verified domain (overrides SMTP when set).",
+        description="Optional Resend API key for transactional email via verified domain (overrides SES/SMTP when set).",
+    )
+    resend_webhook_secret: str = Field(
+        default="",
+        description="Optional Resend/Svix webhook signing secret (e.g. 'whsec_...') for bounce/complaint webhooks.",
+    )
+    ses_smtp_host: str = Field(
+        default="",
+        description="Optional AWS SES SMTP hostname (e.g. 'email-smtp.us-west-2.amazonaws.com'). Used when RESEND_API_KEY is unset.",
+    )
+    ses_smtp_port: int = Field(
+        default=587,
+        description="AWS SES SMTP STARTTLS port (587 or 2587).",
+    )
+    ses_smtp_username: str = Field(
+        default="",
+        description="AWS SES SMTP credentials username.",
+    )
+    ses_smtp_password: str = Field(
+        default="",
+        description="AWS SES SMTP credentials password.",
     )
     sender_email_domain: str = Field(
         default="",
         description="Optional verified domain (e.g. 'mail.simpleink.app') for per-user personalized sender addresses.",
+    )
+    support_email: str = Field(
+        default="",
+        description="Optional Reply-To / support contact email (defaults to SENDER_EMAIL or hello@simpleink.app).",
     )
     testflight_public_url: str = Field(
         default="",
@@ -241,6 +265,29 @@ class Settings(BaseSettings):
     def effective_sender_email(self) -> str:
         """Return SENDER_EMAIL or fall back to SMTP_USERNAME."""
         return self.sender_email or self.smtp_username
+
+    @property
+    def effective_reply_to_email(self) -> str:
+        """Return configured SUPPORT_EMAIL, falling back to SENDER_EMAIL / SMTP_USERNAME / hello@simpleink.app."""
+        return (
+            self.support_email.strip()
+            or self.effective_sender_email.strip()
+            or "hello@simpleink.app"
+        )
+
+    @property
+    def sender_domain_configured(self) -> bool:
+        """Return True when SENDER_EMAIL_DOMAIN is configured for per-user sender addresses."""
+        return bool((self.sender_email_domain or "").strip().lstrip("@"))
+
+    @property
+    def ses_smtp_configured(self) -> bool:
+        """Return True when AWS SES SMTP credentials are fully configured."""
+        return bool(
+            self.ses_smtp_host.strip()
+            and self.ses_smtp_username.strip()
+            and self.ses_smtp_password.strip()
+        )
 
     @staticmethod
     def normalize_email_for_whitelist(email: str) -> str:

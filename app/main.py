@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -34,6 +35,7 @@ from pydantic import BaseModel
 from app.archive import (
     OWNER_UID,
     ArchiveItem,
+    ArchiveStore,
     PressJob,
     create_archive_item,
     get_archive_store,
@@ -43,9 +45,11 @@ from app.auth import (
     VALID_USER_COVER_STYLES,
     AuthError,
     UserProfile,
+    generate_personal_sender_email,
     issue_session_jwt,
     make_owner_profile,
     now_utc_iso,
+    validate_sender_handle,
     verify_apple_identity_token,
     verify_google_identity_token,
     verify_session_jwt,
@@ -71,7 +75,12 @@ from app.legal_pages import (
     render_terms_html,
 )
 from app.llm import LLMError, get_llm_provider
-from app.mailer import MailerError, cleanup_temp_epub, send_epub_to_kindle
+from app.mailer import (
+    MailerError,
+    cleanup_temp_epub,
+    extract_email_address,
+    send_epub_to_kindle,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -97,6 +106,11 @@ if STATIC_DIR.is_dir():
 
 
 REVIEWER_UID = "apple_reviewer"
+BOUNCE_DELIVERY_WARNING = (
+    "Amazon rejected our last email — make sure your personal sender email is added "
+    "to Amazon's Approved List."
+)
+_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300
 
 
 def _make_reviewer_profile(settings: Settings) -> UserProfile:
@@ -112,17 +126,130 @@ def _make_reviewer_profile(settings: Settings) -> UserProfile:
     )
 
 
-async def _resolve_user_sender(profile: UserProfile, settings: Settings) -> str:
-    """Resolve (and persist if newly generated) the user's personalized sender email."""
-    before = profile.personal_sender_email
-    sender = profile.resolve_sender_email(settings)
-    if profile.personal_sender_email and profile.personal_sender_email != before:
+async def _assign_collision_safe_sender(
+    profile: UserProfile,
+    settings: Settings,
+    store: ArchiveStore,
+) -> str:
+    """Assign a deterministic, collision-safe personal_sender_email when SENDER_EMAIL_DOMAIN is configured."""
+    domain = (settings.sender_email_domain or "").strip().lower().lstrip("@")
+    if not domain:
+        return settings.effective_sender_email
+
+    existing_personal = (profile.personal_sender_email or "").strip().lower()
+    if existing_personal and existing_personal.endswith(f"@{domain}"):
+        profile.personal_sender_email = existing_personal
+        return existing_personal
+
+    for attempt in range(25):
+        candidate = generate_personal_sender_email(
+            profile.uid,
+            display_name=profile.display_name,
+            email=profile.email,
+            domain=domain,
+            attempt=attempt,
+        )
+        owner = await store.get_user_by_personal_sender_email(candidate)
+        if owner is None or owner.uid == profile.uid:
+            profile.personal_sender_email = candidate
+            return candidate
+
+    fallback_candidate = f"reader-{uuid.uuid4().hex[:8]}@{domain}"
+    profile.personal_sender_email = fallback_candidate
+    return fallback_candidate
+
+
+async def _resolve_user_sender(
+    profile: UserProfile,
+    settings: Settings,
+    *,
+    persist_if_missing: bool = False,
+) -> str:
+    """Resolve (and persist if newly generated or missing) the user's personalized sender email."""
+    store = get_archive_store(settings)
+    before = (profile.personal_sender_email or "").strip().lower()
+    sender = await _assign_collision_safe_sender(profile, settings, store)
+    changed = bool(profile.personal_sender_email and profile.personal_sender_email != before)
+    should_persist = changed
+    if not should_persist and persist_if_missing and profile.personal_sender_email:
         try:
-            store = get_archive_store(settings)
+            should_persist = (await store.get_user_profile(profile.uid)) is None
+        except Exception:
+            should_persist = False
+    if should_persist:
+        try:
             await store.save_user_profile(profile)
         except Exception as exc:
             logger.debug("Could not persist generated personal_sender_email: %s", exc)
     return sender
+
+
+async def _clear_sender_delivery_warning(
+    settings: Settings,
+    user_id: str,
+    profile: UserProfile | None = None,
+) -> None:
+    """Clear any stored bounce warning once a subsequent delivery succeeds."""
+    if profile is not None and profile.sender_delivery_warning:
+        profile.sender_delivery_warning = ""
+    try:
+        store = get_archive_store(settings)
+        stored = await store.get_user_profile(user_id)
+        if stored is not None and stored.sender_delivery_warning:
+            stored.sender_delivery_warning = ""
+            await store.save_user_profile(stored)
+    except Exception as exc:
+        logger.debug("Could not clear sender_delivery_warning for %s: %s", user_id, exc)
+
+
+def _verify_resend_webhook_signature(
+    raw_body: bytes,
+    headers: Any,
+    secret: str,
+) -> bool:
+    """Verify Resend/Svix webhook signature (v1 HMAC-SHA256) or optional X-Webhook-Secret header."""
+    clean_secret = (secret or "").strip()
+    if not clean_secret:
+        return True
+
+    svix_id = (headers.get("svix-id") or "").strip()
+    svix_ts = (headers.get("svix-timestamp") or "").strip()
+    svix_sig = (headers.get("svix-signature") or "").strip()
+
+    if svix_id and svix_ts and svix_sig:
+        try:
+            ts_int = int(svix_ts)
+        except ValueError:
+            return False
+        if abs(time.time() - ts_int) > _WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS:
+            return False
+
+        if clean_secret.startswith("whsec_"):
+            try:
+                key_bytes = base64.b64decode(clean_secret[6:])
+            except Exception:
+                return False
+        else:
+            key_bytes = clean_secret.encode("utf-8")
+
+        signed_payload = f"{svix_id}.{svix_ts}.".encode("utf-8") + raw_body
+        expected = base64.b64encode(
+            hmac.new(key_bytes, signed_payload, hashlib.sha256).digest()
+        ).decode("ascii")
+
+        for part in svix_sig.split():
+            if "," not in part:
+                continue
+            version, sig_value = part.split(",", 1)
+            if version.strip() == "v1" and hmac.compare_digest(sig_value.strip(), expected):
+                return True
+        return False
+
+    shared_header = (headers.get("x-webhook-secret") or "").strip()
+    if shared_header:
+        return hmac.compare_digest(shared_header, clean_secret)
+
+    return False
 
 
 def _make_legacy_session_token(api_key: str) -> str:
@@ -319,6 +446,7 @@ async def run_pipeline(
             )
             epub_path = None
             delivered_via_email = True
+            await _clear_sender_delivery_warning(settings, user_id)
         else:
             cleanup_temp_epub(epub_path)
             epub_path = None
@@ -512,6 +640,7 @@ class UpdateProfileRequest(BaseModel):
     display_name: str | None = None
     onboarding_completed: bool | None = None
     cover_style: str | None = None
+    sender_handle: str | None = None
 
 
 class RegisterDeviceRequest(BaseModel):
@@ -549,7 +678,7 @@ async def auth_status(
         "generate_covers": settings.generate_covers,
     }
     if user is not None:
-        sender = await _resolve_user_sender(user, settings)
+        sender = await _resolve_user_sender(user, settings, persist_if_missing=True)
         payload["kindle_email"] = user.kindle_email
         payload["sender_email"] = sender
         payload["onboarding_completed"] = user.onboarding_completed
@@ -586,15 +715,29 @@ async def auth_login(
 
     store = get_archive_store(settings)
     if is_reviewer:
-        profile = await store.get_user_profile(REVIEWER_UID) or _make_reviewer_profile(settings)
+        existing = await store.get_user_profile(REVIEWER_UID)
+        if existing is None:
+            profile = _make_reviewer_profile(settings)
+            profile.created_at = profile.created_at or now_utc_iso()
+            sender = await _assign_collision_safe_sender(profile, settings, store)
+            await store.save_user_profile(profile)
+        else:
+            profile = existing
+            sender = await _resolve_user_sender(profile, settings, persist_if_missing=True)
         session_jwt = issue_session_jwt(profile, settings)
         cookie_val = session_jwt
     else:
-        profile = await store.get_user_profile(OWNER_UID) or make_owner_profile(settings)
+        existing = await store.get_user_profile(OWNER_UID)
+        if existing is None:
+            profile = make_owner_profile(settings)
+            profile.created_at = profile.created_at or now_utc_iso()
+            sender = await _assign_collision_safe_sender(profile, settings, store)
+            await store.save_user_profile(profile)
+        else:
+            profile = existing
+            sender = await _resolve_user_sender(profile, settings, persist_if_missing=True)
         session_jwt = issue_session_jwt(profile, settings)
         cookie_val = _make_legacy_session_token(settings.api_key)
-
-    sender = await _resolve_user_sender(profile, settings)
 
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
@@ -647,6 +790,7 @@ async def auth_apple(
             onboarding_completed=False,
             created_at=now_utc_iso(),
         )
+        sender = await _assign_collision_safe_sender(profile, settings, store)
         await store.save_user_profile(profile)
     else:
         changed = False
@@ -656,12 +800,15 @@ async def auth_apple(
         if full_name and not existing.display_name:
             existing.display_name = full_name
             changed = True
+        before_sender = (existing.personal_sender_email or "").strip().lower()
+        sender = await _assign_collision_safe_sender(existing, settings, store)
+        if existing.personal_sender_email and existing.personal_sender_email != before_sender:
+            changed = True
         if changed:
             await store.save_user_profile(existing)
         profile = existing
 
     token = issue_session_jwt(profile, settings)
-    sender = await _resolve_user_sender(profile, settings)
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
         content={
@@ -711,6 +858,7 @@ async def auth_google(
             onboarding_completed=False,
             created_at=now_utc_iso(),
         )
+        sender = await _assign_collision_safe_sender(profile, settings, store)
         await store.save_user_profile(profile)
     else:
         changed = False
@@ -720,12 +868,15 @@ async def auth_google(
         if display_name and not existing.display_name:
             existing.display_name = display_name
             changed = True
+        before_sender = (existing.personal_sender_email or "").strip().lower()
+        sender = await _assign_collision_safe_sender(existing, settings, store)
+        if existing.personal_sender_email and existing.personal_sender_email != before_sender:
+            changed = True
         if changed:
             await store.save_user_profile(existing)
         profile = existing
 
     token = issue_session_jwt(profile, settings)
-    sender = await _resolve_user_sender(profile, settings)
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
         content={
@@ -766,7 +917,7 @@ async def get_me(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Return the authenticated user's profile, cover preference, and live quota usage."""
-    sender = await _resolve_user_sender(current_user, settings)
+    sender = await _resolve_user_sender(current_user, settings, persist_if_missing=True)
     return current_user.to_public_dict(sender_email=sender, settings=settings)
 
 
@@ -776,7 +927,9 @@ async def update_me(
     current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Update the authenticated user's @kindle.com address, cover style, or onboarding state."""
+    """Update the authenticated user's @kindle.com address, custom sender handle, cover style, or onboarding state."""
+    store = get_archive_store(settings)
+
     if body.kindle_email is not None:
         cleaned = body.kindle_email.strip()
         if cleaned and ("@" not in cleaned or "." not in cleaned.split("@")[-1]):
@@ -785,6 +938,7 @@ async def update_me(
                 detail="Please enter a valid email address (for example, name@kindle.com).",
             )
         current_user.kindle_email = cleaned
+        current_user.sender_delivery_warning = ""
 
     if body.display_name is not None:
         current_user.display_name = body.display_name.strip()[:80]
@@ -803,8 +957,33 @@ async def update_me(
             )
         current_user.cover_style = normalized_style
 
-    store = get_archive_store(settings)
-    sender = current_user.resolve_sender_email(settings)
+    if body.sender_handle is not None:
+        domain = (settings.sender_email_domain or "").strip().lower().lstrip("@")
+        if not domain:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Custom sender handles are not available because SENDER_EMAIL_DOMAIN is not configured.",
+            )
+        try:
+            clean_handle = validate_sender_handle(body.sender_handle)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+        candidate_email = f"{clean_handle}@{domain}"
+        existing_owner = await store.get_user_by_personal_sender_email(candidate_email)
+        if existing_owner is not None and existing_owner.uid != current_user.uid:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"The sender address '{candidate_email}' is already taken. Please choose another handle.",
+            )
+        if candidate_email != current_user.personal_sender_email:
+            current_user.personal_sender_email = candidate_email
+            current_user.sender_delivery_warning = ""
+
+    sender = await _assign_collision_safe_sender(current_user, settings, store)
     await store.save_user_profile(current_user)
     return current_user.to_public_dict(sender_email=sender, settings=settings)
 
@@ -1088,6 +1267,7 @@ async def send_to_kindle_stream(
                 )
                 epub_path = None
                 delivered_via_email = True
+                await _clear_sender_delivery_warning(settings, current_user.uid, current_user)
             else:
                 cleanup_temp_epub(epub_path)
                 epub_path = None
@@ -1482,4 +1662,103 @@ async def run_internal_press_job(
     job = await execute_press_job(job_id, settings)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    if job.status == "done" and job.kindle_email:
+        await _clear_sender_delivery_warning(settings, job.user_id)
     return job.to_public_dict()
+
+
+# ---------------------------------------------------------------------------
+# Transactional Email Webhooks (Resend / Svix Bounce & Complaint Detection)
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/webhooks/resend", tags=["webhooks"])
+async def resend_webhook(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Handle Resend bounce/complaint/delivery webhooks to surface Amazon Approved List warnings."""
+    raw_body = await request.body()
+
+    if settings.resend_webhook_secret.strip():
+        if not _verify_resend_webhook_signature(
+            raw_body,
+            request.headers,
+            settings.resend_webhook_secret.strip(),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Resend webhook signature.",
+            )
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid webhook JSON payload.",
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Webhook payload must be a JSON object.",
+        )
+
+    event_type = str(payload.get("type") or "").strip().lower()
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        data = {}
+
+    raw_from = data.get("from")
+    if isinstance(raw_from, list):
+        raw_from = raw_from[0] if raw_from else ""
+    sender_addr = extract_email_address(str(raw_from or "")).lower()
+
+    if event_type in {"email.bounced", "email.complained"}:
+        store = get_archive_store(settings)
+        user = await store.get_user_by_personal_sender_email(sender_addr) if sender_addr else None
+        if user is not None:
+            user.sender_delivery_warning = BOUNCE_DELIVERY_WARNING
+            await store.save_user_profile(user)
+            logger.warning(
+                "Flagged sender_delivery_warning for uid=%s (%s) on Resend event=%s.",
+                user.uid,
+                sender_addr,
+                event_type,
+            )
+            return {
+                "received": True,
+                "event": event_type,
+                "handled": True,
+                "uid": user.uid,
+                "sender_email": sender_addr,
+            }
+        return {
+            "received": True,
+            "event": event_type,
+            "handled": False,
+            "sender_email": sender_addr,
+        }
+
+    if event_type == "email.delivered":
+        store = get_archive_store(settings)
+        user = await store.get_user_by_personal_sender_email(sender_addr) if sender_addr else None
+        if user is not None and user.sender_delivery_warning:
+            user.sender_delivery_warning = ""
+            await store.save_user_profile(user)
+            return {
+                "received": True,
+                "event": event_type,
+                "handled": True,
+                "uid": user.uid,
+                "sender_email": sender_addr,
+            }
+        return {
+            "received": True,
+            "event": event_type,
+            "handled": False,
+            "sender_email": sender_addr,
+        }
+
+    return {"received": True, "event": event_type, "handled": False}

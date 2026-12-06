@@ -224,6 +224,10 @@ class ArchiveStore(ABC):
         """Load a UserProfile by uid, or None if not yet created."""
 
     @abstractmethod
+    async def get_user_by_personal_sender_email(self, sender_email: str) -> UserProfile | None:
+        """Look up a UserProfile by normalized personal_sender_email, or None if not found."""
+
+    @abstractmethod
     async def save_user_profile(self, profile: UserProfile) -> UserProfile:
         """Create or update a UserProfile."""
 
@@ -288,6 +292,9 @@ class NullArchiveStore(ArchiveStore):
         return False
 
     async def get_user_profile(self, uid: str) -> UserProfile | None:
+        return None
+
+    async def get_user_by_personal_sender_email(self, sender_email: str) -> UserProfile | None:
         return None
 
     async def save_user_profile(self, profile: UserProfile) -> UserProfile:
@@ -382,7 +389,19 @@ class MemoryArchiveStore(ArchiveStore):
         with self._lock:
             return self._users.get(uid)
 
+    async def get_user_by_personal_sender_email(self, sender_email: str) -> UserProfile | None:
+        target = (sender_email or "").strip().lower()
+        if not target:
+            return None
+        with self._lock:
+            for profile in self._users.values():
+                if (profile.personal_sender_email or "").strip().lower() == target:
+                    return profile
+        return None
+
     async def save_user_profile(self, profile: UserProfile) -> UserProfile:
+        if profile.personal_sender_email:
+            profile.personal_sender_email = profile.personal_sender_email.strip().lower()
         with self._lock:
             self._users[profile.uid] = profile
         return profile
@@ -631,11 +650,7 @@ class FirestoreArchiveStore(ArchiveStore):
             logger.warning("Failed to delete archived EPUB doc %s: %s", item_id, exc)
         return True
 
-    def _get_user_sync(self, uid: str) -> UserProfile | None:
-        snap = self._users_col().document(uid).get()
-        if not snap.exists:
-            return None
-        d = snap.to_dict() or {}
+    def _doc_to_user(self, uid: str, d: dict[str, Any]) -> UserProfile:
         raw_style = str(d.get("cover_style") or "sketch").strip().lower()
         cover_style = raw_style if raw_style in VALID_USER_COVER_STYLES else "sketch"
         return UserProfile(
@@ -654,10 +669,32 @@ class FirestoreArchiveStore(ArchiveStore):
             total_books=int(d.get("total_books") or 0),
             apns_device_token=str(d.get("apns_device_token") or ""),
             live_activity_start_token=str(d.get("live_activity_start_token") or ""),
-            personal_sender_email=str(d.get("personal_sender_email") or ""),
+            personal_sender_email=str(d.get("personal_sender_email") or "").strip().lower(),
+            sender_delivery_warning=str(d.get("sender_delivery_warning") or ""),
         )
 
+    def _get_user_sync(self, uid: str) -> UserProfile | None:
+        snap = self._users_col().document(uid).get()
+        if not snap.exists:
+            return None
+        return self._doc_to_user(uid, snap.to_dict() or {})
+
+    def _get_user_by_sender_sync(self, sender_email: str) -> UserProfile | None:
+        target = (sender_email or "").strip().lower()
+        if not target:
+            return None
+        query = (
+            self._users_col()
+            .where("personal_sender_email", "==", target)
+            .limit(1)
+        )
+        for snap in query.stream():
+            return self._doc_to_user(snap.id, snap.to_dict() or {})
+        return None
+
     def _save_user_sync(self, profile: UserProfile) -> UserProfile:
+        if profile.personal_sender_email:
+            profile.personal_sender_email = profile.personal_sender_email.strip().lower()
         self._users_col().document(profile.uid).set(asdict(profile), merge=True)
         return profile
 
@@ -774,6 +811,9 @@ class FirestoreArchiveStore(ArchiveStore):
 
     async def get_user_profile(self, uid: str) -> UserProfile | None:
         return await asyncio.to_thread(self._get_user_sync, uid)
+
+    async def get_user_by_personal_sender_email(self, sender_email: str) -> UserProfile | None:
+        return await asyncio.to_thread(self._get_user_by_sender_sync, sender_email)
 
     async def save_user_profile(self, profile: UserProfile) -> UserProfile:
         return await asyncio.to_thread(self._save_user_sync, profile)
