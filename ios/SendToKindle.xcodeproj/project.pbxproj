@@ -24,6 +24,7 @@
 		A0CDBABC7CE2C9C721A52750 /* EInkTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F433C777A8ED0BC50167A597 /* EInkTheme.swift */; };
 		A5FDA6E2C5ADA8167A412F32 /* BookDetailSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 600A9B111C1010856ABA6441 /* BookDetailSheetView.swift */; };
 		B1B00C8C9F0F1CA292DC866B /* ArchiveGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51B1B04F3EB32A8921D5CE9C /* ArchiveGalleryView.swift */; };
+		B37AFA7E56EF4CF44406FE70 /* EditorialPressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 421CC9798FB25D534283CA9E /* EditorialPressView.swift */; };
 		BDE5317F8C9EC44EF6177CF1 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */; };
 		E49ACEC2C5A735D27ED4F88B /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2670AFACB53BE781D88FC21F /* ShareViewController.swift */; };
 		E9C663A3368BA7D9D3756EFB /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76DED3D58CDF66F744BCAD9 /* KeychainStore.swift */; };
@@ -63,6 +64,7 @@
 		2670AFACB53BE781D88FC21F /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		272ABE7909DE25E39A3AB211 /* SendToKindle.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SendToKindle.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2754F49C4C880407E2F22612 /* SendToKindleShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SendToKindleShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		421CC9798FB25D534283CA9E /* EditorialPressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorialPressView.swift; sourceTree = "<group>"; };
 		4927E4E2926F5446F006104E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		51B1B04F3EB32A8921D5CE9C /* ArchiveGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveGalleryView.swift; sourceTree = "<group>"; };
 		600A9B111C1010856ABA6441 /* BookDetailSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDetailSheetView.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 				600A9B111C1010856ABA6441 /* BookDetailSheetView.swift */,
 				7F66EB2B386485B3F1344DC2 /* ContentView.swift */,
 				B7E164574E0799F4411FE1EB /* CoverStylePickerView.swift */,
+				421CC9798FB25D534283CA9E /* EditorialPressView.swift */,
 				1E4922C72B8BEFB89AC2675C /* HeroSendBarView.swift */,
 				C894ED9204E65110A4AE8DC9 /* KindleOnboardingView.swift */,
 				78CD803EC94092CCD919FE69 /* PassphraseGateView.swift */,
@@ -273,6 +276,7 @@
 				5A15153FEA4B39D6B886499B /* ContentView.swift in Sources */,
 				EBF97494B9A75DBB8DEDD87B /* CoverStylePickerView.swift in Sources */,
 				A0CDBABC7CE2C9C721A52750 /* EInkTheme.swift in Sources */,
+				B37AFA7E56EF4CF44406FE70 /* EditorialPressView.swift in Sources */,
 				F079EE83BBC31B400A7F3820 /* HeroSendBarView.swift in Sources */,
 				E9C663A3368BA7D9D3756EFB /* KeychainStore.swift in Sources */,
 				1BD633D24A083FFDE6C09EAD /* KindleAPIClient.swift in Sources */,

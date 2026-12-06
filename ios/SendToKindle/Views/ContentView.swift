@@ -2,7 +2,12 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var vm = PressViewModel()
+    @AppStorage(AppUIStyle.storageKey) private var uiStyleRaw: String = AppUIStyle.standard.rawValue
     @Environment(\.scenePhase) private var scenePhase
+
+    private var uiStyle: AppUIStyle {
+        AppUIStyle(rawValue: uiStyleRaw) ?? .standard
+    }
 
     var body: some View {
         Group {
@@ -28,6 +33,8 @@ struct ContentView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     #endif
                 }
+            } else if uiStyle == .editorial {
+                EditorialPressView(vm: vm)
             } else {
                 mainTabView
             }

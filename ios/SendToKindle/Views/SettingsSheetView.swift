@@ -10,6 +10,7 @@ import AppKit
 struct SettingsSheetView: View {
     @Bindable var vm: PressViewModel
     var isEmbeddedInTab: Bool = false
+    @AppStorage(AppUIStyle.storageKey) private var uiStyleRaw: String = AppUIStyle.standard.rawValue
     @Environment(\.dismiss) private var dismiss
 
     @State private var kindleEmailInput: String = ""
@@ -74,6 +75,20 @@ struct SettingsSheetView: View {
                     }
                     .padding(.vertical, 4)
                 }
+            }
+
+            // 1.5 Appearance / Interface Style Toggle
+            Section {
+                Picker("Interface Style", selection: $uiStyleRaw) {
+                    ForEach(AppUIStyle.allCases) { style in
+                        Text(style.label).tag(style.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Interface Style")
+            } footer: {
+                Text((AppUIStyle(rawValue: uiStyleRaw) ?? .standard).subtitle + " — switch anytime.")
             }
 
             // 2. Usage & Limits

@@ -8,6 +8,29 @@ import AppKit
 typealias PlatformImage = NSImage
 #endif
 
+enum AppUIStyle: String, CaseIterable, Identifiable {
+    case standard
+    case editorial
+
+    static let storageKey = "simpleink_ui_style"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .standard: return "Standard iOS"
+        case .editorial: return "E-Ink Press"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .standard: return "Clean native 3-tab iPhone layout"
+        case .editorial: return "Classic monochrome print-press layout"
+        }
+    }
+}
+
 extension Image {
     init?(jpegOrPNGData data: Data) {
         #if canImport(UIKit)
@@ -21,16 +44,61 @@ extension Image {
 }
 
 enum EInk {
-    // Fixed paper-and-ink palette for miniature E-Ink book cover previews
-    static let paper = Color.white
-    static let paperSubtle = Color(red: 0.973, green: 0.973, blue: 0.965) // #F8F8F6
-    static let ink = Color(red: 0.067, green: 0.067, blue: 0.067)         // #111111
-    static let inkMid = Color(red: 0.290, green: 0.290, blue: 0.290)      // #4A4A4A
-    static let inkMuted = Color(red: 0.463, green: 0.463, blue: 0.463)    // #767676
-    static let ruleSoft = Color(red: 0.875, green: 0.875, blue: 0.851)    // #DFDFD9
-    static let skeleton = Color(red: 0.918, green: 0.918, blue: 0.898)    // #EAEAE5
+    #if os(iOS)
+    private static func adaptive(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? dark : light
+        })
+    }
+    #endif
 
-    // Adaptive Light & Dark Mode semantic tokens for native iOS / macOS chrome
+    // Adaptive E-Ink Press palette (paper white in Light Mode, Kindle Dark Mode obsidian in Dark Mode)
+    #if os(iOS)
+    static let paper = adaptive(
+        light: UIColor.white,
+        dark: UIColor(red: 0.075, green: 0.075, blue: 0.078, alpha: 1) // #131314
+    )
+    static let paperSubtle = adaptive(
+        light: UIColor(red: 0.973, green: 0.973, blue: 0.965, alpha: 1), // #F8F8F6
+        dark: UIColor(red: 0.118, green: 0.118, blue: 0.125, alpha: 1)   // #1E1E20
+    )
+    static let ink = adaptive(
+        light: UIColor(red: 0.067, green: 0.067, blue: 0.067, alpha: 1), // #111111
+        dark: UIColor(red: 0.945, green: 0.941, blue: 0.925, alpha: 1)   // #F1F0EC
+    )
+    static let inkMid = adaptive(
+        light: UIColor(red: 0.290, green: 0.290, blue: 0.290, alpha: 1),
+        dark: UIColor(red: 0.720, green: 0.720, blue: 0.710, alpha: 1)
+    )
+    static let inkMuted = adaptive(
+        light: UIColor(red: 0.463, green: 0.463, blue: 0.463, alpha: 1),
+        dark: UIColor(red: 0.560, green: 0.560, blue: 0.550, alpha: 1)
+    )
+    static let ruleSoft = adaptive(
+        light: UIColor(red: 0.875, green: 0.875, blue: 0.851, alpha: 1),
+        dark: UIColor(red: 0.230, green: 0.230, blue: 0.240, alpha: 1)
+    )
+    static let skeleton = adaptive(
+        light: UIColor(red: 0.918, green: 0.918, blue: 0.898, alpha: 1),
+        dark: UIColor(red: 0.180, green: 0.180, blue: 0.190, alpha: 1)
+    )
+    #else
+    static let paper = Color(nsColor: .textBackgroundColor)
+    static let paperSubtle = Color(nsColor: .controlBackgroundColor)
+    static let ink = Color.primary
+    static let inkMid = Color.secondary
+    static let inkMuted = Color.secondary.opacity(0.8)
+    static let ruleSoft = Color.primary.opacity(0.16)
+    static let skeleton = Color.primary.opacity(0.08)
+    #endif
+
+    // Fixed paper-and-ink colors strictly for book cover miniature previews
+    static let bookPaper = Color.white
+    static let bookInk = Color(red: 0.067, green: 0.067, blue: 0.067)
+    static let bookInkMid = Color(red: 0.290, green: 0.290, blue: 0.290)
+    static let bookInkMuted = Color(red: 0.463, green: 0.463, blue: 0.463)
+
+    // Adaptive Light & Dark Mode semantic tokens for Standard iOS chrome
     #if os(iOS)
     static let groupedBackground = Color(uiColor: .systemGroupedBackground)
     static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)

@@ -162,36 +162,36 @@ struct ArchivedCoverImageView: View {
             Text("\(item.category.uppercased()) · \(item.readMinutes) MIN")
                 .font(.system(size: 8.5, weight: .bold))
                 .tracking(1.1)
-                .foregroundStyle(EInk.inkMid)
+                .foregroundStyle(EInk.bookInkMid)
 
             Text(item.title)
                 .font(.system(size: 16, weight: .bold, design: .serif))
-                .foregroundStyle(EInk.ink)
+                .foregroundStyle(EInk.bookInk)
                 .lineLimit(4)
                 .padding(.top, 8)
 
             Text(item.author)
                 .font(.system(size: 11.5, design: .serif))
                 .italic()
-                .foregroundStyle(EInk.inkMid)
+                .foregroundStyle(EInk.bookInkMid)
                 .lineLimit(2)
                 .padding(.top, 4)
 
             Spacer(minLength: 8)
 
             Rectangle()
-                .fill(EInk.ink)
+                .fill(EInk.bookInk)
                 .frame(height: 1)
                 .padding(.bottom, 5)
 
             Text(item.domainLabel.uppercased())
                 .font(.system(size: 8.5, weight: .semibold))
                 .tracking(1.0)
-                .foregroundStyle(EInk.inkMuted)
+                .foregroundStyle(EInk.bookInkMuted)
                 .lineLimit(1)
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(EInk.paper)
+        .background(EInk.bookPaper)
     }
 }
