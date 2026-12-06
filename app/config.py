@@ -172,7 +172,11 @@ class Settings(BaseSettings):
         description="Optional isolated sandbox passphrase for Apple App Store / TestFlight Review.",
     )
 
-    # Token & abuse protection quotas (owner account is always unlimited)
+    # Token & abuse protection quotas (owner + UNLIMITED_EMAILS accounts are unlimited)
+    unlimited_emails: str = Field(
+        default="hriday.chhabria7@gmail.com,hridaychhabria7@gmail.com",
+        description="Comma-separated list of account emails exempt from daily/monthly/global quotas.",
+    )
     user_daily_limit: int = Field(
         default=5,
         description="Max books per UTC day for non-owner users (0 disables limit).",
@@ -237,6 +241,28 @@ class Settings(BaseSettings):
     def effective_sender_email(self) -> str:
         """Return SENDER_EMAIL or fall back to SMTP_USERNAME."""
         return self.sender_email or self.smtp_username
+
+    @staticmethod
+    def normalize_email_for_whitelist(email: str) -> str:
+        """Normalize an email for whitelist matching (case-insensitive; ignores dots on Gmail)."""
+        cleaned = (email or "").strip().lower()
+        if "@" not in cleaned:
+            return cleaned
+        local, domain = cleaned.rsplit("@", 1)
+        if domain in {"gmail.com", "googlemail.com"}:
+            local = local.split("+", 1)[0].replace(".", "")
+            domain = "gmail.com"
+        return f"{local}@{domain}"
+
+    @property
+    def unlimited_email_set(self) -> set[str]:
+        """Normalized set of whitelisted emails that bypass all send quotas."""
+        raw = self.unlimited_emails or ""
+        return {
+            self.normalize_email_for_whitelist(part)
+            for part in raw.split(",")
+            if part.strip()
+        }
 
 
 @lru_cache(maxsize=1)

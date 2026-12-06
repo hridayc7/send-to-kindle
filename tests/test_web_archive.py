@@ -521,3 +521,42 @@ def test_extract_og_image_url_handles_relative_and_twitter_meta():
 
     html_tw = '<html><head><meta content="https://cdn.example.com/card.png" name="twitter:image"></head></html>'
     assert extract_og_image_url(html_tw, "https://blog.example.com/") == "https://cdn.example.com/card.png"
+
+
+async def test_unlimited_email_whitelist_bypasses_all_quotas(base_settings: Settings):
+    from app.archive import MemoryArchiveStore
+    from app.auth import UserProfile
+
+    settings = base_settings.model_copy(
+        update={
+            "user_daily_limit": 1,
+            "user_monthly_limit": 1,
+            "global_daily_limit": 10,
+            "unlimited_emails": "hriday.chhabria7@gmail.com,vip@example.com",
+        }
+    )
+    store = MemoryArchiveStore()
+
+    vip = UserProfile(uid="google:hriday", provider="google", email="hriday.chhabria7@gmail.com")
+    assert vip.is_unlimited_account(settings) is True
+    assert vip.usage_dict(settings)["is_unlimited"] is True
+
+    # Gmail dot-insensitivity also matches
+    vip_nodot = UserProfile(uid="google:hriday2", provider="google", email="hridaychhabria7@gmail.com")
+    assert vip_nodot.is_unlimited_account(settings) is True
+
+    # Whitelisted account can send well past daily/monthly/global limit of 1
+    for _ in range(4):
+        ok, err, usage = await store.check_and_consume_quota(vip, settings)
+        assert ok is True
+        assert err is None
+        assert usage["is_unlimited"] is True
+
+    # Regular user still obeys the daily limit of 1
+    regular = UserProfile(uid="apple:other", provider="apple", email="someone@example.com")
+    assert regular.is_unlimited_account(settings) is False
+    ok1, _, _ = await store.check_and_consume_quota(regular, settings)
+    ok2, err2, _ = await store.check_and_consume_quota(regular, settings)
+    assert ok1 is True
+    assert ok2 is False
+    assert "limit reached" in (err2 or "").lower()

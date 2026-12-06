@@ -404,14 +404,14 @@ class MemoryArchiveStore(ArchiveStore):
             stored = self._users.get(profile.uid, profile)
             daily = stored.daily_used if stored.daily_date == today else 0
             monthly = stored.monthly_used if stored.monthly_key == month else 0
-            is_owner = stored.uid == OWNER_UID
+            is_unlimited = stored.is_unlimited_account(settings)
 
-            if not is_owner:
+            if not is_unlimited:
                 g_used = self._global_daily.get(today, 0)
                 if settings.global_daily_limit > 0 and g_used >= settings.global_daily_limit:
                     return (
                         False,
-                        "InkStill's daily beta press capacity has been reached. Please try again tomorrow!",
+                        "SimpleInk's daily beta press capacity has been reached. Please try again tomorrow!",
                         stored.usage_dict(settings),
                     )
                 if settings.user_daily_limit > 0 and daily >= settings.user_daily_limit:
@@ -666,21 +666,20 @@ class FirestoreArchiveStore(ArchiveStore):
     ) -> tuple[bool, str | None, dict[str, Any]]:
         today = utc_today_key()
         month = utc_month_key()
-        is_owner = profile.uid == OWNER_UID
-
         stored = self._get_user_sync(profile.uid) or profile
+        is_unlimited = stored.is_unlimited_account(settings)
         daily = stored.daily_used if stored.daily_date == today else 0
         monthly = stored.monthly_used if stored.monthly_key == month else 0
 
         global_ref = self._client.collection("system").document("quota_daily")
-        if not is_owner:
+        if not is_unlimited:
             g_snap = global_ref.get()
             g_data = g_snap.to_dict() if g_snap.exists else {}
             g_used = int(g_data.get("count") or 0) if g_data.get("date") == today else 0
             if settings.global_daily_limit > 0 and g_used >= settings.global_daily_limit:
                 return (
                     False,
-                    "InkStill's daily beta press capacity has been reached. Please try again tomorrow!",
+                    "SimpleInk's daily beta press capacity has been reached. Please try again tomorrow!",
                     stored.usage_dict(settings),
                 )
             if settings.user_daily_limit > 0 and daily >= settings.user_daily_limit:

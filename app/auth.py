@@ -98,13 +98,23 @@ class UserProfile:
             return generated
         return fallback or (settings.effective_sender_email if settings else "")
 
+    def is_unlimited_account(self, settings: Settings | None = None) -> bool:
+        """Return True if this user is the owner or on the UNLIMITED_EMAILS whitelist."""
+        if self.uid == "owner":
+            return True
+        if settings is not None and self.email:
+            normalized = Settings.normalize_email_for_whitelist(self.email)
+            if normalized in settings.unlimited_email_set:
+                return True
+        return False
+
     def usage_dict(self, settings: Settings | None = None) -> dict[str, Any]:
         """Return live quota/usage metrics with automatic UTC day/month rollover."""
         today = utc_today_key()
         month = utc_month_key()
         effective_daily = self.daily_used if self.daily_date == today else 0
         effective_monthly = self.monthly_used if self.monthly_key == month else 0
-        is_unlimited = self.uid == "owner"
+        is_unlimited = self.is_unlimited_account(settings)
         daily_limit = (settings.user_daily_limit if settings else 5) if not is_unlimited else 0
         monthly_limit = (settings.user_monthly_limit if settings else 20) if not is_unlimited else 0
         return {
