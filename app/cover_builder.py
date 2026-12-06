@@ -1,8 +1,9 @@
-"""Two-layer "anti-slop" black-and-white, xkcd-inspired Kindle EPUB cover generator.
+"""Two-layer monochrome editorial E-Ink Kindle EPUB cover generator.
 
 Layer 1 (AI, optional): Generates ONLY a wordless, hand-drawn black fine-liner ink
-spot sketch via `google-genai`, post-processed in Pillow to high-contrast pure black
-ink on pure #FFFFFF white for E-Ink clarity.
+or vintage woodcut spot illustration via `google-genai` (optionally guided by the
+article's hero `og:image` reference), post-processed in Pillow to high-contrast pure
+black ink on pure #FFFFFF white for E-Ink clarity.
 
 Layer 2 (Deterministic Pillow): Renders a native 3:4 (1500x2000) Kindle e-reader
 cover layout — uppercase eyebrow, auto-wrapped editorial serif title, italic serif
@@ -44,9 +45,10 @@ INK_DARK = (18, 18, 18)
 INK_MUTED = (72, 72, 72)
 
 SKETCH_STYLE_PROMPT = (
-    "minimalist xkcd-style hand-drawn black fine-liner pen sketch on pure #FFFFFF white "
-    "background, simple witty line art, zero shading, zero text, zero borders, zero logos, "
-    "generous white padding"
+    "minimalist hand-drawn black fine-liner ink spot illustration on pure #FFFFFF white "
+    "background, classic editorial literary magazine pen-and-ink aesthetic, crisp expressive "
+    "line art of real-world objects or architecture, no stick figures, zero shading, zero text, "
+    "zero letters, zero borders, zero logos, generous white padding"
 )
 
 WOODCUT_STYLE_PROMPT = (
@@ -555,12 +557,23 @@ def postprocess_ink_sketch(
     return canvas
 
 
-def build_sketch_prompt(doc: KindleDocument, *, style: str = "sketch") -> str:
+def build_sketch_prompt(
+    doc: KindleDocument,
+    *,
+    style: str = "sketch",
+    has_reference_image: bool = False,
+) -> str:
     """Build the strict wordless monochrome illustration prompt for 'sketch' or 'woodcut'."""
     subject = (doc.cover_sketch_idea or "").strip()
     if not subject:
         subject = f"A clever, concrete everyday visual metaphor capturing the essence of: {doc.title}"
     base_prompt = WOODCUT_STYLE_PROMPT if style == "woodcut" else SKETCH_STYLE_PROMPT
+    if has_reference_image:
+        return (
+            f"{base_prompt}. Using the attached reference image as visual inspiration, redraw its "
+            f"main focal subject cleanly in this monochrome ink style (omit all photographic background, "
+            f"watermarks, and text). Editorial context: {subject}"
+        )
     return f"{base_prompt}. Subject: {subject}"
 
 
@@ -569,18 +582,21 @@ async def generate_sketch_bytes(
     settings: Settings,
     *,
     style: str = "sketch",
+    reference_image_bytes: bytes | None = None,
+    reference_image_mime: str | None = None,
 ) -> bytes | None:
     """Generate raw monochrome cover illustration bytes via google-genai.
 
-    Returns image bytes on success, or None on any failure (so cover generation
-    gracefully falls back to the typography-only cover).
+    Optionally accepts an article's hero image (`reference_image_bytes`) for multimodal
+    ink-redrawing. Returns image bytes on success, or None on any failure.
     """
     api_key = settings.effective_gemini_api_key
     if not api_key:
         logger.info("No GEMINI_API_KEY configured; skipping AI cover sketch generation.")
         return None
 
-    prompt = build_sketch_prompt(doc, style=style)
+    has_ref = bool(reference_image_bytes)
+    prompt = build_sketch_prompt(doc, style=style, has_reference_image=has_ref)
     model_name = settings.cover_image_model
 
     try:
@@ -607,14 +623,21 @@ async def generate_sketch_bytes(
             return None
 
         # Default Gemini native image model (e.g., gemini-nano-banana-2.1)
-        # Intentionally omit deprecated temperature parameter.
+        contents: Any = prompt
+        if reference_image_bytes:
+            mime = reference_image_mime or "image/jpeg"
+            contents = [
+                types.Part.from_bytes(data=reference_image_bytes, mime_type=mime),
+                prompt,
+            ]
+
         config = types.GenerateContentConfig(
             response_modalities=["IMAGE"],
             image_config=types.ImageConfig(aspect_ratio="1:1"),
         )
         response = await client.aio.models.generate_content(
             model=model_name,
-            contents=prompt,
+            contents=contents,
             config=config,
         )
 
@@ -1002,13 +1025,15 @@ async def generate_cover(
     source_url: str | None = None,
     source_type: str = "url",
     cover_mode: str | None = None,
+    reference_image_bytes: bytes | None = None,
+    reference_image_mime: str | None = None,
 ) -> bytes | None:
     """Generate a 1500x2000 (3:4) Kindle cover JPEG, never failing Kindle delivery.
 
     - ``cover_mode='none'`` -> returns None (no cover embedded).
     - ``cover_mode='minimal'`` or ``GENERATE_COVERS=false`` -> Swiss Editorial typography-only cover.
     - ``cover_mode='woodcut'`` -> Vintage woodcut/linocut engraving + double-hairline bookplate frame.
-    - ``cover_mode='sketch'`` / ``'ai'`` (default) -> xkcd-style ink fine-liner sketch cover.
+    - ``cover_mode='sketch'`` / ``'ai'`` (default) -> Editorial fine-liner monochrome illustration cover.
     """
     mode = normalize_cover_mode(cover_mode)
     if mode == "none":
@@ -1018,7 +1043,13 @@ async def generate_cover(
     use_ai_sketch = settings.generate_covers and (effective_style in {"sketch", "woodcut"})
     sketch_bytes: bytes | None = None
     if use_ai_sketch:
-        sketch_bytes = await generate_sketch_bytes(doc, settings, style=effective_style)
+        sketch_bytes = await generate_sketch_bytes(
+            doc,
+            settings,
+            style=effective_style,
+            reference_image_bytes=reference_image_bytes,
+            reference_image_mime=reference_image_mime,
+        )
 
     try:
         return await asyncio.to_thread(

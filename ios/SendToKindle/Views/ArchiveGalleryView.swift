@@ -4,30 +4,12 @@ struct ArchiveGalleryView: View {
     @Bindable var vm: PressViewModel
 
     private let columns = [
-        GridItem(.adaptive(minimum: 155, maximum: 220), spacing: 20, alignment: .top),
+        GridItem(.adaptive(minimum: 155, maximum: 220), spacing: 16, alignment: .top),
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Rectangle()
-                .fill(EInk.ink)
-                .frame(height: 1.5)
-
-            // Header + Search
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .bottom) {
-                    headerBlock
-                    Spacer()
-                    searchBox.frame(width: 240)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    headerBlock
-                    searchBox
-                }
-            }
-            .padding(.top, 8)
-
-            // Category filter pills
+        VStack(alignment: .leading, spacing: 16) {
+            // Native pill category filters
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(ArchiveCategory.allCases) { category in
@@ -36,60 +18,76 @@ struct ArchiveGalleryView: View {
                             vm.activeCategory = category
                         } label: {
                             Text(category.label)
-                                .font(.system(size: 11, weight: .semibold))
-                                .tracking(1.1)
-                                .textCase(.uppercase)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .foregroundStyle(active ? EInk.paper : EInk.inkMid)
-                                .background(active ? EInk.ink : EInk.paper)
+                                .font(.subheadline.weight(active ? .semibold : .medium))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .foregroundStyle(active ? Color.white : Color.primary)
+                                .background(
+                                    Capsule()
+                                        .fill(active ? EInk.ink : Color.white)
+                                )
                                 .overlay(
-                                    Rectangle()
-                                        .stroke(active ? EInk.ink : EInk.ruleSoft, lineWidth: 1)
+                                    Capsule()
+                                        .stroke(active ? Color.clear : Color.black.opacity(0.08), lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 2)
             }
 
-            // Grid or Empty State
             let items = vm.filteredArchiveItems
             if vm.isLoadingArchive && vm.archiveItems.isEmpty {
-                HStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ProgressView().tint(EInk.ink)
-                    Text("Loading your Kindle shelf…")
-                        .font(.system(size: 14, design: .serif))
-                        .italic()
-                        .foregroundStyle(EInk.inkMid)
+                    Text("Loading your library…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 48)
+                .padding(.vertical, 64)
             } else if items.isEmpty {
-                VStack(spacing: 10) {
-                    OpenBookSketchView()
-                    Text(vm.archiveItems.isEmpty ? "Your reading shelf is empty." : "No matching editions.")
-                        .font(.system(size: 19, weight: .semibold, design: .serif))
-                        .foregroundStyle(EInk.ink)
+                VStack(spacing: 12) {
+                    Image(systemName: vm.archiveItems.isEmpty ? "books.vertical" : "magnifyingglass")
+                        .font(.system(size: 36, weight: .light))
+                        .foregroundStyle(.secondary)
+
+                    Text(vm.archiveItems.isEmpty ? "Your Library is Empty" : "No Matching Books")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+
                     Text(
                         vm.archiveItems.isEmpty
-                            ? "Paste any link, X article, text, or screenshot above to print your first Kindle edition."
-                            : "Try clearing your search or selecting All categories."
+                            ? "Share any link from Safari or X, or tap Send below to create your first Kindle book."
+                            : "Try clearing your search or switching to All."
                     )
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(EInk.inkMuted)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+
+                    if vm.archiveItems.isEmpty {
+                        Button {
+                            vm.selectedTab = .send
+                        } label: {
+                            Label("Send First Article", systemImage: "paperplane.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 10)
+                                .foregroundStyle(.white)
+                                .background(EInk.ink, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 4)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 48)
                 .padding(.horizontal, 20)
-                .overlay(
-                    Rectangle()
-                        .stroke(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                        .foregroundStyle(EInk.ruleSoft)
-                )
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
-                LazyVGrid(columns: columns, spacing: 26) {
+                LazyVGrid(columns: columns, spacing: 20) {
                     ForEach(items) { item in
                         Button {
                             vm.selectedItem = item
@@ -99,55 +97,7 @@ struct ArchiveGalleryView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.top, 4)
             }
-        }
-    }
-
-    private var headerBlock: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("THE COLLECTION")
-                .eyebrowStyle()
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Sent to Kindle")
-                    .font(.system(size: 25, weight: .bold, design: .serif))
-                    .foregroundStyle(EInk.ink)
-
-                if !vm.archiveItems.isEmpty {
-                    Text("(\(vm.archiveItems.count))")
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(EInk.inkMuted)
-                }
-            }
-        }
-    }
-
-    private var searchBox: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
-                .foregroundStyle(EInk.inkMuted)
-            TextField("Filter title or author…", text: $vm.searchQuery)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13.5))
-                .foregroundStyle(EInk.ink)
-            if !vm.searchQuery.isEmpty {
-                Button {
-                    vm.searchQuery = ""
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(EInk.inkMuted)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.vertical, 7)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(EInk.ink)
-                .frame(height: 1.2)
         }
     }
 }
@@ -155,21 +105,22 @@ struct ArchiveGalleryView: View {
 struct BookCoverCardView: View {
     let item: ArchiveItem
     let vm: PressViewModel
-    @State private var isHovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             ArchivedCoverImageView(item: item, vm: vm)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .clipped()
-                .inkPrintFrame(borderWidth: 1.25, shadowOffset: isHovering ? 5 : 2.5, background: EInk.paper)
-                .offset(x: isHovering ? -2 : 0, y: isHovering ? -2 : 0)
-                .animation(.easeOut(duration: 0.14), value: isHovering)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.black.opacity(0.1), lineWidth: 0.75)
+                )
+                .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.system(size: 14.5, weight: .semibold, design: .serif))
-                    .foregroundStyle(EInk.ink)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
@@ -177,13 +128,10 @@ struct BookCoverCardView: View {
                     .filter { !$0.isEmpty }
                     .joined(separator: " · ")
                 Text(meta)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(EInk.inkMuted)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-        }
-        .onHover { hovering in
-            isHovering = hovering
         }
     }
 }

@@ -390,7 +390,7 @@
         ? "Skipped (no cover selected)"
         : state.coverMode === "minimal"
           ? "Minimalist typography layout"
-          : "Hand-drawn xkcd-style 3:4 cover"
+          : "Editorial fine-liner 3:4 cover"
     );
     setStepDetail("delivering", "Sending to your Kindle inbox");
   }
@@ -453,7 +453,7 @@
       liveHeadline.textContent = data.message || "Sketching cover illustration…";
       setStepDetail("formatting", `${data.read_minutes || 1} min read · ${data.category || "ARTICLE"}`);
       if (data.stage === "sketching") {
-        setStepDetail("sketching", data.message || "Generating xkcd-style ink sketch…");
+        setStepDetail("sketching", data.message || "Generating editorial ink illustration…");
       }
     } else if (eventName === "cover") {
       if (data.cover_data_url) {

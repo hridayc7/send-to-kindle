@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for InkStill (send-to-kindle) service and E-Ink web app."""
+"""FastAPI entrypoint for SimpleInk (send-to-kindle) service, landing page, and E-Ink web app."""
 
 from __future__ import annotations
 
@@ -31,7 +31,6 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.apns import send_live_activity_start
 from app.archive import (
     OWNER_UID,
     ArchiveItem,
@@ -64,9 +63,13 @@ from app.jobs import (
     effective_internal_job_secret,
     enqueue_press_job,
     execute_press_job,
-    push_current_job_state_to_activity,
 )
-from app.legal_pages import render_privacy_html, render_support_html, render_terms_html
+from app.legal_pages import (
+    render_landing_html,
+    render_privacy_html,
+    render_support_html,
+    render_terms_html,
+)
 from app.llm import LLMError, get_llm_provider
 from app.mailer import MailerError, cleanup_temp_epub, send_epub_to_kindle
 
@@ -81,11 +84,11 @@ SESSION_COOKIE_NAME = "stk_session"
 SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 90  # 90 days
 
 app = FastAPI(
-    title="InkStill (send-to-kindle)",
-    version="1.2.0",
+    title="SimpleInk",
+    version="2.0.0",
     description=(
         "Convert URLs, X/Twitter threads, raw text, or images into Kindle-friendly "
-        "EPUBs with black-and-white xkcd-inspired covers and deliver them to Kindle or E-Ink readers."
+        "EPUBs with black-and-white editorial covers and deliver them to Kindle or E-Ink readers."
     ),
 )
 
@@ -101,12 +104,25 @@ def _make_reviewer_profile(settings: Settings) -> UserProfile:
     return UserProfile(
         uid=REVIEWER_UID,
         provider="reviewer",
-        email="reviewer@inkstill.app",
+        email="reviewer@simpleink.app",
         display_name="App Reviewer",
         kindle_email="",
         onboarding_completed=True,
         created_at="",
     )
+
+
+async def _resolve_user_sender(profile: UserProfile, settings: Settings) -> str:
+    """Resolve (and persist if newly generated) the user's personalized sender email."""
+    before = profile.personal_sender_email
+    sender = profile.resolve_sender_email(settings)
+    if profile.personal_sender_email and profile.personal_sender_email != before:
+        try:
+            store = get_archive_store(settings)
+            await store.save_user_profile(profile)
+        except Exception as exc:
+            logger.debug("Could not persist generated personal_sender_email: %s", exc)
+    return sender
 
 
 def _make_legacy_session_token(api_key: str) -> str:
@@ -244,6 +260,7 @@ async def run_pipeline(
     cover_mode: str | None = None,
     user_id: str = OWNER_UID,
     allow_epub_only: bool = False,
+    from_email: str | None = None,
 ) -> dict[str, Any]:
     """Execute the full ingest -> LLM -> cover -> EPUB -> email -> archive pipeline."""
     ingested = await ingest_content(
@@ -266,6 +283,8 @@ async def run_pipeline(
         source_url=ingested.source_url,
         source_type=ingested.source_type,
         cover_mode=cover_mode,
+        reference_image_bytes=ingested.reference_image_bytes,
+        reference_image_mime=ingested.reference_image_mime,
     )
 
     epub_path: Path | None = None
@@ -295,6 +314,7 @@ async def run_pipeline(
                 settings,
                 subject=doc.title,
                 kindle_email=target_email,
+                from_email=from_email,
                 delete_after_send=True,
             )
             epub_path = None
@@ -359,6 +379,7 @@ async def _run_pipeline_background(
     kindle_email: str | None = None,
     cover_mode: str | None = None,
     user_id: str = OWNER_UID,
+    from_email: str | None = None,
 ) -> None:
     """Wrapper for BackgroundTasks execution that logs outcomes without crashing worker."""
     try:
@@ -373,6 +394,7 @@ async def _run_pipeline_background(
             kindle_email=kindle_email,
             cover_mode=cover_mode,
             user_id=user_id,
+            from_email=from_email,
         )
         logger.info("Background send completed: %s", result)
     except Exception:
@@ -385,7 +407,23 @@ async def _run_pipeline_background(
 
 
 @app.get("/", include_in_schema=False)
-async def index() -> Response:
+async def landing_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
+    """Serve the SimpleInk marketing landing page with waitlist & demo video slot."""
+    store = get_archive_store(settings)
+    waitlist_count = await store.count_waitlist_entries()
+    contact = settings.effective_sender_email or "hello@simpleink.app"
+    return HTMLResponse(
+        content=render_landing_html(
+            contact_email=contact,
+            waitlist_count=waitlist_count,
+            testflight_url=settings.testflight_public_url,
+        ),
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/app", include_in_schema=False)
+async def web_app_index() -> Response:
     """Serve the timeless E-Ink web app."""
     index_path = STATIC_DIR / "index.html"
     if not index_path.is_file():
@@ -403,22 +441,56 @@ async def index() -> Response:
 @app.get("/privacy", include_in_schema=False)
 async def privacy_policy_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
     """Public Privacy Policy page (required for App Store Connect)."""
-    contact = settings.effective_sender_email or "inkstillapp@gmail.com"
+    contact = settings.effective_sender_email or "hello@simpleink.app"
     return HTMLResponse(content=render_privacy_html(contact))
 
 
 @app.get("/support", include_in_schema=False)
 async def support_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
     """Public Support & Kindle Setup page (required for App Store Connect)."""
-    contact = settings.effective_sender_email or "inkstillapp@gmail.com"
+    contact = settings.effective_sender_email or "hello@simpleink.app"
     return HTMLResponse(content=render_support_html(contact))
 
 
 @app.get("/terms", include_in_schema=False)
 async def terms_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
     """Public Terms of Use page."""
-    contact = settings.effective_sender_email or "inkstillapp@gmail.com"
+    contact = settings.effective_sender_email or "hello@simpleink.app"
     return HTMLResponse(content=render_terms_html(contact))
+
+
+class WaitlistRequest(BaseModel):
+    email: str
+    note: str = ""
+
+
+@app.post("/api/waitlist", tags=["waitlist"])
+async def join_waitlist(
+    body: WaitlistRequest,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Add an email address to the SimpleInk developer beta waitlist."""
+    email = body.email.strip().lower()
+    if not email or "@" not in email or "." not in email.split("@")[-1] or len(email) > 160:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid email address.",
+        )
+    store = get_archive_store(settings)
+    count, created = await store.add_waitlist_entry(email, note=body.note.strip())
+    return {
+        "joined": True,
+        "already_joined": not created,
+        "count": count,
+    }
+
+
+@app.get("/api/waitlist/count", tags=["waitlist"])
+async def get_waitlist_count(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    """Return total waitlist signups."""
+    store = get_archive_store(settings)
+    count = await store.count_waitlist_entries()
+    return {"count": count}
 
 
 class LoginRequest(BaseModel):
@@ -477,7 +549,7 @@ async def auth_status(
         "generate_covers": settings.generate_covers,
     }
     if user is not None:
-        sender = settings.effective_sender_email
+        sender = await _resolve_user_sender(user, settings)
         payload["kindle_email"] = user.kindle_email
         payload["sender_email"] = sender
         payload["onboarding_completed"] = user.onboarding_completed
@@ -522,7 +594,7 @@ async def auth_login(
         session_jwt = issue_session_jwt(profile, settings)
         cookie_val = _make_legacy_session_token(settings.api_key)
 
-    sender = settings.effective_sender_email
+    sender = await _resolve_user_sender(profile, settings)
 
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
@@ -589,7 +661,7 @@ async def auth_apple(
         profile = existing
 
     token = issue_session_jwt(profile, settings)
-    sender = settings.effective_sender_email
+    sender = await _resolve_user_sender(profile, settings)
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
         content={
@@ -653,7 +725,7 @@ async def auth_google(
         profile = existing
 
     token = issue_session_jwt(profile, settings)
-    sender = settings.effective_sender_email
+    sender = await _resolve_user_sender(profile, settings)
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
         content={
@@ -694,7 +766,8 @@ async def get_me(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Return the authenticated user's profile, cover preference, and live quota usage."""
-    return current_user.to_public_dict(sender_email=settings.effective_sender_email, settings=settings)
+    sender = await _resolve_user_sender(current_user, settings)
+    return current_user.to_public_dict(sender_email=sender, settings=settings)
 
 
 @app.put("/api/me", tags=["account"])
@@ -731,8 +804,9 @@ async def update_me(
         current_user.cover_style = normalized_style
 
     store = get_archive_store(settings)
+    sender = current_user.resolve_sender_email(settings)
     await store.save_user_profile(current_user)
-    return current_user.to_public_dict(sender_email=settings.effective_sender_email, settings=settings)
+    return current_user.to_public_dict(sender_email=sender, settings=settings)
 
 
 @app.delete("/api/me", tags=["account"])
@@ -895,6 +969,7 @@ async def send_to_kindle_stream(
 
     effective_cover_pref = clean_cover_mode or (current_user.cover_style or "sketch")
     target_email = (clean_kindle_email or current_user.kindle_email or "").strip()
+    personal_sender = await _resolve_user_sender(current_user, settings)
 
     async def event_generator() -> AsyncIterator[str]:
         epub_path: Path | None = None
@@ -969,6 +1044,8 @@ async def send_to_kindle_stream(
                 source_url=ingested.source_url,
                 source_type=ingested.source_type,
                 cover_mode=effective_cover_pref,
+                reference_image_bytes=ingested.reference_image_bytes,
+                reference_image_mime=ingested.reference_image_mime,
             )
 
             thumb_b64 = make_cover_thumbnail_b64(cover_bytes)
@@ -1006,6 +1083,7 @@ async def send_to_kindle_stream(
                     settings,
                     subject=doc.title,
                     kindle_email=target_email,
+                    from_email=personal_sender,
                     delete_after_send=True,
                 )
                 epub_path = None
@@ -1133,6 +1211,7 @@ async def send_to_kindle(
 
     effective_cover_pref = clean_cover_mode or (current_user.cover_style or "sketch")
     effective_email = clean_kindle_email or current_user.kindle_email
+    personal_sender = await _resolve_user_sender(current_user, settings)
 
     if not settings.sync_mode:
         background_tasks.add_task(
@@ -1147,6 +1226,7 @@ async def send_to_kindle(
             kindle_email=effective_email,
             cover_mode=effective_cover_pref,
             user_id=current_user.uid,
+            from_email=personal_sender,
         )
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
@@ -1170,6 +1250,7 @@ async def send_to_kindle(
             cover_mode=effective_cover_pref,
             user_id=current_user.uid,
             allow_epub_only=(current_user.uid != OWNER_UID),
+            from_email=personal_sender,
         )
     except IngestionError as exc:
         await store.refund_quota(current_user)
@@ -1292,6 +1373,7 @@ async def create_press_job(
 
     effective_cover_pref = clean_cover_mode or (current_user.cover_style or "sketch")
     target_email = (clean_kindle_email or current_user.kindle_email or "").strip()
+    personal_sender = await _resolve_user_sender(current_user, settings)
 
     # For Firestore job document safety, cap inline raw text / image payload
     stored_text = clean_text[: settings.max_input_chars] if clean_text else None
@@ -1320,7 +1402,7 @@ async def create_press_job(
         status="queued",
         stage="ingesting",
         progress=0.08,
-        headline="Queued in InkStill Press…",
+        headline="Generating in SimpleInk…",
         title=clean_title or (clean_url or "New Edition")[:64],
         source_url=clean_url,
         raw_text=stored_text,
@@ -1336,26 +1418,6 @@ async def create_press_job(
         updated_at=now_iso,
     )
     await store.save_job(job)
-
-    # If submitted from Share Extension (no active Live Activity token yet) and user has
-    # an iOS 17.2+ Push-to-Start token, spawn a Lock Screen / Dynamic Island Live Activity remotely!
-    if not clean_activity_token and current_user.live_activity_start_token:
-        asyncio.create_task(
-            send_live_activity_start(
-                settings,
-                current_user.live_activity_start_token,
-                attributes={"jobID": job.id, "sourceLabel": clean_url or "InkStill Press"},
-                content_state={
-                    "stage": "ingesting",
-                    "headline": "Queued in InkStill Press…",
-                    "title": job.title or "InkStill Press",
-                    "progress": 0.1,
-                    "isDelivered": False,
-                    "isFailed": False,
-                    "itemID": "",
-                },
-            )
-        )
 
     dispatch_mode = await enqueue_press_job(job, settings)
     payload = job.to_public_dict()
@@ -1398,16 +1460,12 @@ async def attach_job_activity_token(
     current_user: UserProfile = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Attach an iOS ActivityKit push token and immediately sync current job state."""
+    """Legacy no-op endpoint (Live Activities retired in favor of clean APNs completion alerts)."""
     store = get_archive_store(settings)
     job = await store.get_job(job_id)
     if job is None or job.user_id != current_user.uid:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
-    job.live_activity_token = body.live_activity_token.strip()
-    await store.save_job(job)
-    # Immediately push latest state (or end if already finished) to eliminate any race window
-    pushed = await push_current_job_state_to_activity(job, settings)
-    return {"attached": True, "job_id": job.id, "synced": pushed, "status": job.status}
+    return {"attached": False, "deprecated": True, "job_id": job.id, "status": job.status}
 
 
 @app.post("/internal/jobs/{job_id}/run", include_in_schema=False)

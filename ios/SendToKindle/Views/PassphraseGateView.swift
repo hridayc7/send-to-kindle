@@ -7,36 +7,30 @@ struct PassphraseGateView: View {
     @State private var showPassphraseOption: Bool = false
 
     var body: some View {
-        VStack {
-            Spacer(minLength: 20)
+        VStack(spacing: 24) {
+            Spacer(minLength: 32)
 
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 Image("InkStillMark")
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: 78, height: 78)
-                    .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 17, style: .continuous)
-                            .stroke(EInk.ruleSoft, lineWidth: 1)
-                    )
-                    .padding(.bottom, 2)
+                    .frame(width: 84, height: 84)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
 
-                Text("PERSONAL READING PRESS")
-                    .eyebrowStyle()
+                Text("SimpleInk")
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(.primary)
 
-                Text("Read Articles Effortlessly")
-                    .font(.system(size: 27, weight: .bold, design: .serif))
-                    .foregroundStyle(EInk.ink)
+                Text("Turn links, X articles, notes, and screenshots into clean Kindle books — right from the Share Sheet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+            }
 
-                Text("Turn links, X articles, notes, and screenshots into crisp E-Ink books delivered straight to your Kindle or XTEINK.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(EInk.inkMid)
-                    .multilineTextAlignment(.center)
-                    .padding(.bottom, 8)
-
+            VStack(spacing: 12) {
                 // 1. Native Sign in with Apple
                 SignInWithAppleButton(.continue) { request in
                     request.requestedScopes = [.fullName, .email]
@@ -44,69 +38,70 @@ struct PassphraseGateView: View {
                     Task { await vm.handleAppleSignInResult(result) }
                 }
                 .signInWithAppleButtonStyle(.black)
-                .frame(height: 48)
+                .frame(height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .disabled(vm.isSigningIn)
 
-                // 2. Native Google Sign-In (ASWebAuthenticationSession PKCE)
+                // 2. Native Google Sign-In
                 Button {
                     Task { await vm.signInWithGoogle() }
                 } label: {
                     HStack(spacing: 10) {
                         Text("G")
-                            .font(.system(size: 16, weight: .bold, design: .serif))
+                            .font(.headline.weight(.bold))
                         Text(vm.isSigningIn ? "Signing in…" : "Continue with Google")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.body.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .foregroundStyle(EInk.ink)
-                    .background(EInk.paper)
-                    .overlay(Rectangle().stroke(EInk.ink, lineWidth: 1.5))
+                    .frame(height: 50)
+                    .foregroundStyle(.primary)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.black.opacity(0.14), lineWidth: 1)
+                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(vm.isSigningIn)
 
                 if let error = vm.loginError {
                     Text(error)
-                        .font(.system(size: 13))
-                        .foregroundStyle(EInk.ink)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
+                        .padding(12)
+                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
 
-                // 3. Discreet owner passphrase fallback
-                DisclosureGroup("Owner Passphrase", isExpanded: $showPassphraseOption) {
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            SecureField("Enter passphrase…", text: $passphrase)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(EInk.ink)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 9)
-                                .inkPrintFrame(borderWidth: 1)
-                                .onSubmit {
-                                    Task { await vm.unlockWithPassphrase(passphrase) }
-                                }
-
-                            Button("Unlock") {
+                // 3. Discreet owner / reviewer passphrase fallback
+                DisclosureGroup("Passphrase Sign-In", isExpanded: $showPassphraseOption) {
+                    HStack(spacing: 8) {
+                        SecureField("Enter passphrase…", text: $passphrase)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit {
                                 Task { await vm.unlockWithPassphrase(passphrase) }
                             }
-                            .buttonStyle(InkButtonStyle())
-                            .disabled(vm.isSigningIn || passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                        Button("Unlock") {
+                            Task { await vm.unlockWithPassphrase(passphrase) }
                         }
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .foregroundStyle(.white)
+                        .background(EInk.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .buttonStyle(.plain)
+                        .disabled(vm.isSigningIn || passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     .padding(.top, 8)
                 }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(EInk.inkMuted)
-                .tint(EInk.ink)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
                 .padding(.top, 6)
             }
-            .padding(30)
-            .frame(maxWidth: 440)
-            .inkPrintFrame(borderWidth: 1.5, shadowOffset: 6)
+            .padding(20)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .frame(maxWidth: 420)
 
             Spacer(minLength: 40)
         }

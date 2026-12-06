@@ -40,7 +40,7 @@ Guidelines:
    - "author": Clean human author name or publication in natural casing (e.g., "Dan Koe" rather than "DAN KOE (@thedankoe)"; include an @handle only if no real name is available, or "Unknown" if unavailable).
    - "category": Short uppercase 1-word (or 2-word max) tag classifying the piece, such as "ESSAY", "ARTICLE", "THREAD", "GUIDE", or "NOTES".
    - "summary": One sharp, concrete editorial sentence (under 140 characters) summarizing the core thesis or takeaway of the piece.
-   - "cover_sketch_idea": One concrete, clever sentence describing a vivid, iconic visual metaphor for a wordless monochrome pen-and-ink or woodcut spot illustration capturing the core idea of the piece (NEVER include any words, letters, labels, numbers, glowing brains, futuristic robots, holograms, or generic AI clichés).
+   - "cover_sketch_idea": One concrete, clever sentence describing a vivid, iconic visual metaphor for a wordless monochrome editorial fine-liner or woodcut bookplate spot illustration capturing the core idea of the piece (use real-world objects, architecture, nature, tools, or scenes; NEVER use stick figures, cartoon comics, words, letters, labels, numbers, glowing brains, futuristic robots, holograms, or generic AI clichés).
    - "markdown_body": The complete formatted Markdown body.
 """
 

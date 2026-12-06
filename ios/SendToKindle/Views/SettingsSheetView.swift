@@ -6,9 +6,10 @@ import UIKit
 import AppKit
 #endif
 
-/// Full User Profile, Usage Limits, Cover Style Preferences & Kindle Settings sheet.
+/// Standard iOS inset-grouped Profile & Settings view.
 struct SettingsSheetView: View {
     @Bindable var vm: PressViewModel
+    var isEmbeddedInTab: Bool = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var kindleEmailInput: String = ""
@@ -32,235 +33,194 @@ struct SettingsSheetView: View {
         if let first = parts.first, !first.isEmpty {
             return String(first.prefix(2)).uppercased()
         }
-        return "IS"
+        return "SI"
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                // Header
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("READER PROFILE & PRESS")
-                            .eyebrowStyle()
-                        Text("Profile")
-                            .font(.system(size: 26, weight: .bold, design: .serif))
-                            .foregroundStyle(EInk.ink)
-                    }
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(EInk.ink)
-                            .frame(width: 32, height: 32)
-                            .overlay(Rectangle().stroke(EInk.ruleSoft, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Rectangle().fill(EInk.ink).frame(height: 1.5)
-
-                // 1. Reader Identity Card
-                if let user = vm.currentUser {
+        List {
+            // 1. Reader Account Card
+            if let user = vm.currentUser {
+                Section {
                     HStack(spacing: 14) {
                         Text(userInitials)
-                            .font(.system(size: 18, weight: .bold, design: .serif))
-                            .foregroundStyle(EInk.paper)
-                            .frame(width: 48, height: 48)
-                            .background(EInk.ink)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(width: 46, height: 46)
+                            .background(EInk.ink, in: Circle())
 
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
-                                Text(user.displayName.isEmpty ? "InkStill Reader" : user.displayName)
-                                    .font(.system(size: 18, weight: .bold, design: .serif))
-                                    .foregroundStyle(EInk.ink)
+                                Text(user.displayName.isEmpty ? "SimpleInk Reader" : user.displayName)
+                                    .font(.headline)
                                     .lineLimit(1)
 
                                 Text(vm.usage?.isUnlimited == true ? "OWNER" : "BETA")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .tracking(1.1)
-                                    .foregroundStyle(EInk.paper)
-                                    .padding(.horizontal, 6)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(EInk.ink)
+                                    .background(EInk.ink, in: Capsule())
                             }
                             if !user.email.isEmpty {
                                 Text(user.email)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(EInk.inkMid)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
-                            Text("Signed in via \(user.provider.capitalized)")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(EInk.inkMuted)
+                            Text("Signed in with \(user.provider.capitalized)")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
                         }
-                        Spacer(minLength: 0)
                     }
-                    .padding(14)
-                    .inkPrintFrame(borderWidth: 1.25, background: EInk.paperSubtle)
+                    .padding(.vertical, 4)
                 }
+            }
 
-                // 2. Press Usage & Quotas Card
-                usageSection
-
-                // 3. Default Cover Design (3 options)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("DEFAULT COVER DESIGN")
-                            .eyebrowStyle()
-                        Spacer()
-                        if isSavingStyle {
-                            ProgressView().controlSize(.mini).tint(EInk.ink)
-                        } else if savedStyleBanner {
-                            Text("Saved ✓")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(EInk.ink)
-                        }
-                    }
-
-                    CoverStylePickerView(
-                        selection: Binding(
-                            get: { selectedCoverStyle },
-                            set: { newStyle in
-                                selectedCoverStyle = newStyle
-                                Task { await saveCoverStyle(newStyle) }
-                            }
-                        ),
-                        isDisabled: isSavingStyle
-                    )
+            // 2. Usage & Limits
+            Section {
+                let q = vm.usage ?? UsageQuota()
+                if q.isUnlimited {
+                    LabeledContent("Plan", value: "Unlimited Owner")
+                    LabeledContent("Books Sent Today", value: "\(q.dailyUsed)")
+                    LabeledContent("Books This Month", value: "\(q.monthlyUsed)")
+                    LabeledContent("Total Books", value: "\(q.totalBooks)")
+                } else {
+                    quotaRow(title: "Today", used: q.dailyUsed, limit: max(1, q.dailyLimit))
+                    quotaRow(title: "This Month", used: q.monthlyUsed, limit: max(1, q.monthlyLimit))
+                    LabeledContent("Total Books", value: "\(q.totalBooks)")
                 }
-
-                Divider().overlay(EInk.ruleSoft)
-
-                // 4. Kindle Delivery Section
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("KINDLE EMAIL DELIVERY")
-                        .eyebrowStyle()
-
-                    TextField("yourname@kindle.com (leave blank for .epub only)", text: $kindleEmailInput)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 14, design: .monospaced))
-                        .foregroundStyle(EInk.ink)
-                        #if os(iOS)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .autocorrectionDisabled()
-                        .padding(12)
-                        .inkPrintFrame(borderWidth: 1.5)
-
-                    HStack(spacing: 8) {
-                        Button(isSaving ? "Saving…" : "Save Kindle Email") {
-                            Task { await save() }
-                        }
-                        .buttonStyle(InkButtonStyle())
-                        .disabled(isSaving)
-
-                        if savedBanner {
-                            Text("Saved ✓")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(EInk.ink)
-                        }
-                    }
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.system(size: 13))
-                            .foregroundStyle(EInk.ink)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
-                    }
+            } header: {
+                Text("Usage")
+            } footer: {
+                if vm.usage?.isUnlimited != true {
+                    Text("Beta quota protects AI formatting & cover generation capacity. Daily limits reset at UTC midnight.")
                 }
+            }
 
-                // 5. Amazon Allowlist Helper
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("AMAZON APPROVED SENDER")
-                        .eyebrowStyle()
-
-                    Text("Make sure this address is listed under Amazon → Personal Document Settings → Approved Personal Document E-mail List:")
-                        .font(.system(size: 13))
-                        .foregroundStyle(EInk.inkMid)
-
-                    HStack(spacing: 8) {
-                        Text(vm.senderEmail)
-                            .font(.system(size: 12.5, design: .monospaced))
-                            .foregroundStyle(EInk.ink)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Button(copiedSender ? "Copied ✓" : "Copy") {
-                            copyToClipboard(vm.senderEmail)
-                            copiedSender = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(2))
-                                copiedSender = false
-                            }
+            // 3. Default Cover Style
+            Section {
+                CoverStylePickerView(
+                    selection: Binding(
+                        get: { selectedCoverStyle },
+                        set: { newStyle in
+                            selectedCoverStyle = newStyle
+                            Task { await saveCoverStyle(newStyle) }
                         }
-                        .buttonStyle(InkButtonStyle(secondary: true))
-                    }
-                    .padding(10)
-                    .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
-
-                    #if canImport(SafariServices) && canImport(UIKit)
-                    Button {
-                        showAmazonSettings = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Open Amazon Kindle Settings")
-                            Image(systemName: "arrow.up.right")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(InkButtonStyle(secondary: true))
-                    #else
-                    Link(destination: KindleOnboardingView.amazonPersonalDocsURL) {
-                        Text("Open Amazon Kindle Settings ↗")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(InkButtonStyle(secondary: true))
-                    #endif
-                }
-
-                Divider().overlay(EInk.ruleSoft)
-
-                // 6. Sign Out & Delete Account (App Store Guideline 5.1.1(v))
-                VStack(alignment: .leading, spacing: 14) {
-                    Button {
-                        dismiss()
-                        vm.signOut()
-                    } label: {
-                        Text("Sign Out")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(InkButtonStyle(secondary: true))
-
-                    if vm.currentUser?.provider != "owner" {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Button(isDeleting ? "DELETING ACCOUNT…" : "DELETE ACCOUNT & ARCHIVE") {
-                                showDeleteConfirm = true
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .tracking(0.9)
-                            .foregroundStyle(EInk.inkMid)
-                            .disabled(isDeleting)
-
-                            Text("Permanently deletes your InkStill profile and saved archive. Books already on your Kindle remain untouched.")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(EInk.inkMuted)
-                        }
-                        .padding(.top, 4)
+                    ),
+                    isDisabled: isSavingStyle
+                )
+                .padding(.vertical, 6)
+            } header: {
+                HStack {
+                    Text("Default Cover Style")
+                    Spacer()
+                    if isSavingStyle {
+                        ProgressView().controlSize(.mini)
+                    } else if savedStyleBanner {
+                        Text("Saved")
+                            .font(.caption)
+                            .foregroundStyle(.green)
                     }
                 }
             }
-            .padding(24)
+
+            // 4. Kindle Email & Personal Sender
+            Section {
+                TextField("yourname@kindle.com", text: $kindleEmailInput)
+                    .font(.body.monospaced())
+                    #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+
+                Button {
+                    Task { await save() }
+                } label: {
+                    HStack {
+                        Text(isSaving ? "Saving…" : "Save Kindle Email")
+                            .fontWeight(.semibold)
+                        Spacer()
+                        if savedBanner {
+                            Label("Saved", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+                .disabled(isSaving)
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            } header: {
+                Text("Kindle Delivery")
+            } footer: {
+                Text("Leave blank if you prefer downloading .epub files directly to Apple Books, Kindle app, or XTEINK.")
+            }
+
+            // 5. Personal Approved Sender Email
+            Section {
+                HStack(spacing: 10) {
+                    Text(vm.senderEmail)
+                        .font(.footnote.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button(copiedSender ? "Copied" : "Copy") {
+                        copyToClipboard(vm.senderEmail)
+                        copiedSender = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedSender = false
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+
+                #if canImport(SafariServices) && canImport(UIKit)
+                Button {
+                    showAmazonSettings = true
+                } label: {
+                    Label("Open Amazon Kindle Settings", systemImage: "arrow.up.right.square")
+                }
+                #else
+                Link(destination: KindleOnboardingView.amazonPersonalDocsURL) {
+                    Label("Open Amazon Kindle Settings", systemImage: "arrow.up.right.square")
+                }
+                #endif
+            } header: {
+                Text("Your Personal Sender Email")
+            } footer: {
+                Text("Add this address to Amazon → Personal Document Settings → Approved Personal Document E-mail List so Kindle accepts your books.")
+            }
+
+            // 6. Account Actions
+            Section {
+                Button("Sign Out") {
+                    if !isEmbeddedInTab { dismiss() }
+                    vm.signOut()
+                }
+
+                if vm.currentUser?.provider != "owner" {
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Text(isDeleting ? "Deleting Account…" : "Delete Account & Archive")
+                    }
+                    .disabled(isDeleting)
+                }
+            } footer: {
+                if vm.currentUser?.provider != "owner" {
+                    Text("Deleting your account permanently removes your SimpleInk profile and cloud archive. Books already on your Kindle remain untouched.")
+                }
+            }
         }
-        .background(EInk.paper)
-        .preferredColorScheme(.light)
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #endif
         .onAppear {
             kindleEmailInput = vm.kindleEmail
             selectedCoverStyle = CoverMode.onboardingStyles.contains(vm.defaultCoverStyle)
@@ -280,95 +240,30 @@ struct SettingsSheetView: View {
                 .ignoresSafeArea()
         }
         #endif
-        .alert("Delete InkStill Account?", isPresented: $showDeleteConfirm) {
+        .alert("Delete SimpleInk Account?", isPresented: $showDeleteConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Delete Permanently", role: .destructive) {
                 Task { await performDelete() }
             }
         } message: {
-            Text("This will permanently erase your profile and all books stored in your InkStill archive.")
+            Text("This will permanently erase your profile and all books stored in your SimpleInk archive.")
         }
     }
 
-    @ViewBuilder
-    private var usageSection: some View {
-        let q = vm.usage ?? UsageQuota()
-        VStack(alignment: .leading, spacing: 12) {
+    private func quotaRow(title: String, used: Int, limit: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("PRESS USAGE & LIMITS")
-                    .eyebrowStyle()
+                Text(title)
+                    .font(.subheadline)
                 Spacer()
-                Text("\(q.totalBooks) TOTAL PRESSED")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(EInk.inkMuted)
+                Text("\(used) / \(limit)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-
-            if q.isUnlimited {
-                HStack(spacing: 10) {
-                    Image(systemName: "infinity")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(EInk.ink)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Unlimited Owner Press")
-                            .font(.system(size: 14, weight: .semibold, design: .serif))
-                            .foregroundStyle(EInk.ink)
-                        Text("Today: \(q.dailyUsed) · This month: \(q.monthlyUsed)")
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(EInk.inkMid)
-                    }
-                    Spacer()
-                }
-                .padding(12)
-                .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
-            } else {
-                VStack(alignment: .leading, spacing: 12) {
-                    quotaMeterRow(
-                        label: "TODAY",
-                        used: q.dailyUsed,
-                        limit: max(1, q.dailyLimit),
-                        detail: "\(q.dailyRemaining) left today"
-                    )
-                    quotaMeterRow(
-                        label: "THIS MONTH",
-                        used: q.monthlyUsed,
-                        limit: max(1, q.monthlyLimit),
-                        detail: "\(q.monthlyRemaining) left this month"
-                    )
-                    Text("TestFlight beta quota protects AI & cover generation capacity. Daily limits reset at UTC midnight.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(EInk.inkMuted)
-                }
-                .padding(14)
-                .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
-            }
+            ProgressView(value: min(1.0, Double(used) / Double(limit)))
+                .tint(EInk.ink)
         }
-    }
-
-    private func quotaMeterRow(label: String, used: Int, limit: Int, detail: String) -> some View {
-        let fraction = min(1.0, max(0.0, Double(used) / Double(limit)))
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(label)
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundStyle(EInk.ink)
-                Spacer()
-                Text("\(used) / \(limit)  ·  \(detail)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(EInk.inkMid)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle()
-                        .fill(EInk.paper)
-                        .overlay(Rectangle().stroke(EInk.ruleSoft, lineWidth: 1))
-                    Rectangle()
-                        .fill(EInk.ink)
-                        .frame(width: geo.size.width * fraction)
-                }
-            }
-            .frame(height: 8)
-        }
+        .padding(.vertical, 2)
     }
 
     private func saveCoverStyle(_ style: CoverMode) async {
@@ -400,6 +295,10 @@ struct SettingsSheetView: View {
                 completeOnboarding: true
             )
             savedBanner = true
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                savedBanner = false
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -411,7 +310,7 @@ struct SettingsSheetView: View {
         defer { isDeleting = false }
         do {
             try await vm.deleteAccount()
-            dismiss()
+            if !isEmbeddedInTab { dismiss() }
         } catch {
             errorMessage = error.localizedDescription
         }

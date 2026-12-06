@@ -5,58 +5,36 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                masthead
-                    .padding(.bottom, 18)
-
-                Rectangle()
-                    .fill(EInk.ink)
-                    .frame(height: 1.5)
-
-                if vm.isCheckingAuth {
-                    HStack(spacing: 10) {
-                        ProgressView().tint(EInk.ink)
-                        Text("Opening the press…")
-                            .font(.system(size: 15, design: .serif))
-                            .italic()
-                            .foregroundStyle(EInk.inkMid)
-                    }
-                    .padding(.vertical, 96)
-                } else if !vm.isUnlocked {
+        Group {
+            if vm.isCheckingAuth {
+                loadingView
+            } else if !vm.isUnlocked {
+                ScrollView {
                     PassphraseGateView(vm: vm)
-                } else if vm.needsOnboarding {
-                    KindleOnboardingView(vm: vm)
-                } else {
-                    VStack(spacing: 32) {
-                        HeroSendBarView(vm: vm)
-                            .padding(.top, 32)
-
-                        if vm.isLiveStageVisible {
-                            LivePressStageView(vm: vm)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-
-                        ArchiveGalleryView(vm: vm)
-                    }
-                    .animation(.easeOut(duration: 0.2), value: vm.isLiveStageVisible)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 32)
                 }
+                .background(surfaceGroupedBackground)
+            } else if vm.needsOnboarding {
+                NavigationStack {
+                    ScrollView {
+                        KindleOnboardingView(vm: vm)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                    }
+                    .background(surfaceGroupedBackground)
+                    .navigationTitle("Welcome to SimpleInk")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                }
+            } else {
+                mainTabView
             }
-            .frame(maxWidth: 1020)
-            .padding(.horizontal, 22)
-            .padding(.top, 24)
-            .padding(.bottom, 64)
-            .frame(maxWidth: .infinity)
         }
-        .background(EInk.paper)
-        .refreshable {
-            await vm.loadArchive()
-        }
+        .tint(EInk.ink)
         .sheet(item: $vm.selectedItem) { item in
             BookDetailSheetView(item: item, vm: vm)
-        }
-        .sheet(isPresented: $vm.showSettings) {
-            SettingsSheetView(vm: vm)
         }
         .task {
             await vm.bootstrap()
@@ -64,7 +42,6 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active && vm.isUnlocked && !vm.needsOnboarding {
                 Task {
-                    await PushAndActivityManager.shared.reconcileActiveActivities()
                     await vm.loadArchive()
                     await vm.refreshProfile()
                 }
@@ -78,89 +55,132 @@ struct ContentView: View {
         .preferredColorScheme(.light)
     }
 
-    private var masthead: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .bottom, spacing: 16) {
-                mastheadBrand
-                Spacer()
-                if vm.isUnlocked {
-                    mastheadActions
+    private var surfaceGroupedBackground: Color {
+        #if os(iOS)
+        return Color(uiColor: .systemGroupedBackground)
+        #else
+        return EInk.paperSubtle
+        #endif
+    }
+
+    private var loadingView: some View {
+        VStack(spacing: 14) {
+            Image("InkStillMark")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+
+            ProgressView()
+                .tint(EInk.ink)
+
+            Text("Opening SimpleInk…")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(surfaceGroupedBackground)
+    }
+
+    private var mainTabView: some View {
+        TabView(selection: $vm.selectedTab) {
+            libraryTab
+                .tabItem {
+                    Label("Library", systemImage: "books.vertical")
                 }
+                .tag(AppTab.library)
+
+            sendTab
+                .tabItem {
+                    Label("Send", systemImage: "paperplane.fill")
+                }
+                .tag(AppTab.send)
+
+            profileTab
+                .tabItem {
+                    Label("Profile", systemImage: "person.crop.circle")
+                }
+                .tag(AppTab.profile)
+        }
+    }
+
+    private var libraryTab: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if vm.isSending {
+                        Button {
+                            vm.selectedTab = .send
+                        } label: {
+                            HStack(spacing: 12) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(EInk.ink)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Generating now")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(vm.liveHeadline)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(14)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    ArchiveGalleryView(vm: vm)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                mastheadBrand
-                if vm.isUnlocked {
-                    mastheadActions
+            .background(surfaceGroupedBackground)
+            .navigationTitle("Library")
+            .searchable(text: $vm.searchQuery, prompt: "Title, author, or source")
+            .refreshable {
+                await vm.loadArchive()
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        vm.selectedTab = .send
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Send new article")
                 }
             }
         }
     }
 
-    private var mastheadBrand: some View {
-        HStack(spacing: 14) {
-            PressMastheadMark()
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("PERSONAL READING PRESS")
-                    .eyebrowStyle()
-                Text("InkStill")
-                    .font(.system(size: 27, weight: .bold, design: .serif))
-                    .foregroundStyle(EInk.ink)
+    private var sendTab: some View {
+        NavigationStack {
+            ScrollView {
+                HeroSendBarView(vm: vm)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 32)
             }
+            .background(surfaceGroupedBackground)
+            .navigationTitle("Send")
         }
     }
 
-    private var mastheadActions: some View {
-        HStack(spacing: 10) {
-            if let q = vm.usage, !q.isUnlimited, q.dailyLimit > 0 {
-                Button {
-                    vm.showSettings = true
-                } label: {
-                    Text("\(q.dailyUsed)/\(q.dailyLimit) today")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(q.dailyRemaining == 0 ? EInk.paper : EInk.ink)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(q.dailyRemaining == 0 ? EInk.ink : EInk.paperSubtle)
-                        .overlay(Rectangle().stroke(EInk.ink, lineWidth: 1))
-                        .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                    vm.showSettings = true
-                } label: {
-                    Text(vm.kindleEmail.isEmpty ? "EPUB Shelf · Setup" : "→ \(vm.kindleEmail)")
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(EInk.inkMid)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(EInk.paperSubtle)
-                        .overlay(Rectangle().stroke(EInk.ruleSoft, lineWidth: 1))
-                        .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button {
-                Task { await vm.loadArchive() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(EInk.inkMid)
-            }
-            .buttonStyle(.plain)
-            .help("Refresh collection")
-
-            Button {
-                vm.showSettings = true
-            } label: {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(EInk.ink)
-            }
-            .buttonStyle(.plain)
-            .help("Profile, limits & Kindle settings")
+    private var profileTab: some View {
+        NavigationStack {
+            SettingsSheetView(vm: vm, isEmbeddedInTab: true)
+                .navigationTitle("Profile")
         }
     }
 }

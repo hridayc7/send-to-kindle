@@ -10,106 +10,194 @@ import AppKit
 struct HeroSendBarView: View {
     @Bindable var vm: PressViewModel
     @State private var selectedPhotoItem: PhotosPickerItem?
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
-
-    private var isCompactWidth: Bool {
-        #if os(iOS)
-        return horizontalSizeClass == .compact
-        #else
-        return false
-        #endif
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 0) {
-                if isCompactWidth {
-                    VStack(alignment: .leading, spacing: 10) {
-                        smartTextField
-                        HStack(spacing: 8) {
-                            pasteButton
-                            photoPickerButton
-                            Spacer()
-                            sendButton
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                } else {
-                    HStack(alignment: .bottom, spacing: 10) {
-                        smartTextField
-                        HStack(spacing: 6) {
-                            pasteButton
-                            photoPickerButton
-                            sendButton
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            // Active generation or completion status card
+            if vm.isLiveStageVisible {
+                statusCard
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            // Main Composer Card
+            VStack(alignment: .leading, spacing: 14) {
+                TextField(
+                    "Paste a link, X post, or type notes…",
+                    text: $vm.inputText,
+                    axis: .vertical
+                )
+                .font(.body)
+                .lineLimit(3...8)
+                .frame(minHeight: 84, alignment: .topLeading)
+                .disabled(vm.isSending)
 
                 if let data = vm.attachedImageData, let name = vm.attachedImageName {
-                    Divider().overlay(EInk.ruleSoft)
                     HStack(spacing: 10) {
                         if let preview = Image(jpegOrPNGData: data) {
                             preview
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: 32, height: 32)
-                                .clipped()
-                                .saturation(0)
-                                .overlay(Rectangle().stroke(EInk.ink, lineWidth: 1))
+                                .frame(width: 40, height: 40)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
-
                         Text(name)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(EInk.ink)
+                            .font(.subheadline)
                             .lineLimit(1)
                             .truncationMode(.middle)
-
                         Spacer()
-
-                        Button("REMOVE") {
+                        Button(role: .destructive) {
                             vm.clearAttachment()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(EInk.inkMid)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(EInk.paperSubtle)
+                    .padding(10)
+                    .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-            }
-            .inkPrintFrame(borderWidth: 1.5, shadowOffset: 4)
 
-            // Subtle single-line cover selector + auto-detect hint
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    coverSelectorRow
+                Divider()
+
+                HStack(spacing: 10) {
+                    Button {
+                        pasteFromClipboard()
+                    } label: {
+                        Label("Paste", systemImage: "doc.on.clipboard")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(EInk.paperSubtle, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Label("Photo", systemImage: "photo")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(EInk.paperSubtle, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
                     Spacer()
-                    hintText
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    coverSelectorRow
-                    hintText
+
+                    if !vm.inputText.isEmpty {
+                        Button("Clear") {
+                            vm.inputText = ""
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            .padding(.horizontal, 2)
+            .padding(16)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            // Cover Style Selector Card
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Cover Style")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(vm.coverMode.shortDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Picker("Cover Style", selection: $vm.coverMode) {
+                    ForEach(CoverMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            .padding(16)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            // Destination summary
+            HStack(spacing: 8) {
+                Image(systemName: vm.kindleEmail.isEmpty ? "doc.richtext" : "envelope.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(
+                    vm.kindleEmail.isEmpty
+                        ? "Saves to your Library as a shareable .epub"
+                        : "Delivering to \(vm.kindleEmail)"
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                Spacer()
+                if let q = vm.usage, !q.isUnlimited, q.dailyLimit > 0 {
+                    Text("\(q.dailyUsed)/\(q.dailyLimit) today")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 6)
 
             if let error = vm.sendError {
-                Text(error)
-                    .font(.system(size: 13))
-                    .foregroundStyle(EInk.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                    Text(error)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+
+            // Primary Send Button
+            Button {
+                Task { await vm.submitCurrentInput() }
+            } label: {
+                HStack(spacing: 8) {
+                    if vm.isSending {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "paperplane.fill")
+                    }
+                    Text(vm.isSending ? "Generating…" : "Send to Kindle")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .foregroundStyle(.white)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(vm.canSubmit ? EInk.ink : Color.gray.opacity(0.4))
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(!vm.canSubmit)
+
+            // Tip card for Safari / X Share Sheet
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.title3)
+                    .foregroundStyle(EInk.ink)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Tip: Send straight from Safari or X")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Tap the iOS Share icon on any article or post and pick SimpleInk. You can close the sheet right away — we'll notify you when it's ready.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .frame(maxWidth: 820)
+        .animation(.easeOut(duration: 0.2), value: vm.isLiveStageVisible)
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
@@ -121,101 +209,123 @@ struct HeroSendBarView: View {
         }
     }
 
-    private var smartTextField: some View {
-        TextField(
-            "Paste a link, X article, or text…",
-            text: $vm.inputText,
-            axis: .vertical
-        )
-        .textFieldStyle(.plain)
-        .font(.system(size: 17, design: .serif))
-        .foregroundStyle(EInk.ink)
-        .lineLimit(1...5)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onSubmit {
-            if vm.canSubmit {
-                Task { await vm.submitCurrentInput() }
-            }
-        }
-    }
+    @ViewBuilder
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if vm.isDelivered {
+                HStack(spacing: 14) {
+                    if let data = vm.liveCoverData, let img = Image(jpegOrPNGData: data) {
+                        img
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 58, height: 78)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(Color.black.opacity(0.1), lineWidth: 0.75)
+                            )
+                    } else {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.green)
+                    }
 
-    private var pasteButton: some View {
-        Button {
-            pasteFromClipboard()
-        } label: {
-            Image(systemName: "doc.on.clipboard")
-                .font(.system(size: 15))
-                .foregroundStyle(EInk.inkMid)
-                .frame(width: 36, height: 36)
-                .overlay(Rectangle().stroke(EInk.ruleSoft, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .help("Paste link, text, or image from clipboard")
-    }
-
-    private var photoPickerButton: some View {
-        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-            Image(systemName: "photo")
-                .font(.system(size: 15))
-                .foregroundStyle(EInk.inkMid)
-                .frame(width: 36, height: 36)
-                .overlay(Rectangle().stroke(EInk.ruleSoft, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .help("Attach screenshot or image")
-    }
-
-    private var sendButton: some View {
-        Button {
-            Task { await vm.submitCurrentInput() }
-        } label: {
-            Text(vm.isSending ? "Sending…" : "Send to Kindle")
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(InkButtonStyle())
-        .disabled(!vm.canSubmit)
-    }
-
-    private var coverSelectorRow: some View {
-        HStack(spacing: 8) {
-            Text("COVER")
-                .font(.system(size: 10, weight: .bold))
-                .tracking(1.4)
-                .foregroundStyle(EInk.inkMuted)
-                .padding(.trailing, 2)
-
-            ForEach(Array(CoverMode.allCases.enumerated()), id: \.element.id) { index, mode in
-                if index > 0 {
-                    Text("·")
-                        .font(.system(size: 12))
-                        .foregroundStyle(EInk.inkMuted)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(vm.deliveredMessage)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                        Text(vm.liveHeadline)
+                            .font(.headline)
+                            .lineLimit(2)
+                        Text(String(format: "Completed in %.1fs", vm.elapsedSeconds))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Button {
-                    vm.coverMode = mode
-                } label: {
-                    Text(mode.label)
-                        .font(.system(size: 12, weight: vm.coverMode == mode ? .bold : .medium))
-                        .foregroundStyle(vm.coverMode == mode ? EInk.ink : EInk.inkMuted)
-                        .overlay(alignment: .bottom) {
-                            if vm.coverMode == mode {
-                                Rectangle()
-                                    .fill(EInk.ink)
-                                    .frame(height: 1.5)
-                                    .offset(y: 3)
-                            }
+
+                HStack(spacing: 10) {
+                    if let item = vm.lastDeliveredItem {
+                        Button {
+                            vm.selectedItem = item
+                        } label: {
+                            Text("View Book")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .foregroundStyle(.white)
+                                .background(EInk.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        vm.dismissLiveStage()
+                    } label: {
+                        Text("Dismiss")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .foregroundStyle(.primary)
+                            .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.title2)
+                        .foregroundStyle(EInk.ink)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Generating now")
+                            .font(.headline)
+                        Text(vm.liveHeadline)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                    Text(String(format: "%.0fs", vm.elapsedSeconds))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                ProgressView(value: progressFraction)
+                    .tint(EInk.ink)
+
+                Text("Generation will still complete if you close SimpleInk — we'll send you a notification when it's ready.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if vm.isQueuedInCloud {
+                    Button {
+                        vm.selectedTab = .library
+                    } label: {
+                        Text("Continue in Background")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .foregroundStyle(.primary)
+                            .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
+        .padding(16)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
     }
 
-    private var hintText: some View {
-        Text(vm.inputModeHint)
-            .font(.system(size: 12))
-            .foregroundStyle(EInk.inkMuted)
+    private var progressFraction: Double {
+        if vm.isDelivered { return 1.0 }
+        switch vm.currentStage {
+        case .ingesting: return 0.2
+        case .formatting: return 0.45
+        case .sketching: return 0.72
+        case .delivering: return 0.9
+        }
     }
 
     private func pasteFromClipboard() {

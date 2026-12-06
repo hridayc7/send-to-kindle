@@ -12,7 +12,7 @@ enum CoverMode: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var label: String {
         switch self {
-        case .sketch: return "Ink Sketch"
+        case .sketch: return "Fine-Liner"
         case .woodcut: return "Woodcut"
         case .minimal: return "Editorial"
         case .none: return "None"
@@ -21,16 +21,16 @@ enum CoverMode: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var displayTitle: String {
         switch self {
-        case .sketch: return "Ink Sketch"
-        case .woodcut: return "Woodcut Press"
-        case .minimal: return "Swiss Editorial"
+        case .sketch: return "Fine-Liner"
+        case .woodcut: return "Woodcut"
+        case .minimal: return "Editorial"
         case .none: return "No Cover"
         }
     }
 
     var shortDescription: String {
         switch self {
-        case .sketch: return "Witty fine-liner pen metaphor"
+        case .sketch: return "Editorial pen illustration"
         case .woodcut: return "Framed vintage engraving"
         case .minimal: return "Pure bold serif typography"
         case .none: return "Text only, no cover image"
@@ -82,7 +82,7 @@ enum PipelineStage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .ingesting: return "Reading article content"
         case .formatting: return "Editorial Markdown & typography"
-        case .sketching: return "Hand-drawn xkcd-style 3:4 cover"
+        case .sketching: return "Editorial 3:4 monochrome cover"
         case .delivering: return "Sending to your Kindle inbox"
         }
     }

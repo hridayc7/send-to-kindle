@@ -143,16 +143,22 @@ def test_render_cover_supports_all_source_marks():
             assert img.size == (1500, 2000)
 
 
-def test_build_sketch_prompt_enforces_strict_xkcd_style():
+def test_build_sketch_prompt_enforces_copyright_safe_editorial_style():
     doc = KindleDocument(
         title="Caching Strategies",
         author="Author",
-        cover_sketch_idea="A stick figure hiding acorns inside a tiny filing cabinet.",
+        cover_sketch_idea="A brass filing cabinet filled with labeled acorns on a desk.",
         markdown_body="Body.",
     )
     prompt = build_sketch_prompt(doc)
     assert SKETCH_STYLE_PROMPT in prompt
     assert "acorns" in prompt
+    assert "xkcd" not in prompt.lower()
+    assert "no stick figures" in prompt.lower()
+
+    ref_prompt = build_sketch_prompt(doc, has_reference_image=True)
+    assert "reference image" in ref_prompt.lower()
+    assert "xkcd" not in ref_prompt.lower()
 
 
 async def test_generate_sketch_bytes_uses_gemini_nano_banana_model(base_settings: Settings):
@@ -241,7 +247,9 @@ def test_woodcut_and_minimal_editorial_cover_styles_render_3_4():
         markdown_body=" ".join(["word"] * 600),
     )
     assert "woodcut" in build_sketch_prompt(doc, style="woodcut").lower()
-    assert "xkcd" in build_sketch_prompt(doc, style="sketch").lower()
+    sketch_prompt = build_sketch_prompt(doc, style="sketch").lower()
+    assert "fine-liner" in sketch_prompt or "technical pen" in sketch_prompt
+    assert "xkcd" not in sketch_prompt
     assert normalize_cover_mode("woodcut") == "woodcut"
     assert normalize_cover_mode("sketch") == "sketch"
 
@@ -255,3 +263,40 @@ def test_woodcut_and_minimal_editorial_cover_styles_render_3_4():
         with Image.open(io.BytesIO(jpg)) as img:
             assert img.size == (1500, 2000)
             assert img.getpixel((5, 5)) == (255, 255, 255)
+
+
+async def test_generate_sketch_bytes_passes_multimodal_reference_image(base_settings: Settings):
+    raw_sketch = _make_sample_sketch_png()
+    fake_response = SimpleNamespace(
+        candidates=[
+            SimpleNamespace(
+                content=SimpleNamespace(
+                    parts=[SimpleNamespace(inline_data=SimpleNamespace(data=raw_sketch))]
+                )
+            )
+        ]
+    )
+    mock_generate = AsyncMock(return_value=fake_response)
+    fake_client = SimpleNamespace(
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=mock_generate))
+    )
+    doc = KindleDocument(
+        title="Oceanic Cables",
+        author="Marine Engineer",
+        category="ESSAY",
+        cover_sketch_idea="A deep-sea cable coil resting on a ship deck.",
+        markdown_body="Body text.",
+    )
+    with patch("google.genai.Client", return_value=fake_client):
+        result = await generate_sketch_bytes(
+            doc,
+            base_settings,
+            reference_image_bytes=raw_sketch,
+            reference_image_mime="image/png",
+        )
+
+    assert result == raw_sketch
+    contents = mock_generate.call_args.kwargs["contents"]
+    assert isinstance(contents, list)
+    assert len(contents) == 2
+    assert "reference image" in contents[1].lower()

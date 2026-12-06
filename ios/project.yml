@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "6"
     GENERATE_INFOPLIST_FILE: YES
     DEVELOPMENT_TEAM: 5D9A7BCSZ6
     CODE_SIGN_STYLE: Automatic
@@ -30,16 +30,13 @@ targets:
       - target: SendToKindleShare
         embed: true
         platformFilter: iOS
-      - target: InkStillWidgets
-        embed: true
-        platformFilter: iOS
     settings:
       base:
         PRODUCT_NAME: InkStill
         PRODUCT_BUNDLE_IDENTIFIER: com.hridayc.inkpress
         INFOPLIST_FILE: SendToKindle/Info.plist
         CODE_SIGN_ENTITLEMENTS: SendToKindle/InkStill.entitlements
-        INFOPLIST_KEY_CFBundleDisplayName: InkStill
+        INFOPLIST_KEY_CFBundleDisplayName: SimpleInk
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -70,24 +67,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.hridayc.inkpress.ShareExtension
         INFOPLIST_FILE: SendToKindleShare/Info.plist
         CODE_SIGN_ENTITLEMENTS: SendToKindleShare/InkStillShare.entitlements
-        GENERATE_INFOPLIST_FILE: YES
-        SKIP_INSTALL: YES
-        APPLICATION_EXTENSION_API_ONLY: YES
-
-  InkStillWidgets:
-    type: app-extension
-    platform: iOS
-    deploymentTarget: "17.0"
-    sources:
-      - path: InkStillWidgets
-        excludes:
-          - "Info.plist"
-      - path: SendToKindle/Models/InkStillActivityAttributes.swift
-    settings:
-      base:
-        PRODUCT_NAME: InkStillWidgets
-        PRODUCT_BUNDLE_IDENTIFIER: com.hridayc.inkpress.Widgets
-        INFOPLIST_FILE: InkStillWidgets/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES

@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -69,6 +69,8 @@ class IngestedContent:
     image_mime_type: str | None = None
     source_url: str | None = None
     title_hint: str | None = None
+    reference_image_bytes: bytes | None = None
+    reference_image_mime: str | None = None
 
 
 def is_x_url(url: str) -> bool:
@@ -478,7 +480,106 @@ async def fetch_via_fxtwitter(url: str, settings: Settings) -> tuple[str, str | 
     if not title_hint and author_label:
         title_hint = f"{author_label} on X"
 
-    return "\n\n".join(parts).strip(), title_hint
+    hero_url = _extract_fxtwitter_hero_url(tweet)
+    return "\n\n".join(parts).strip(), title_hint, hero_url
+
+
+_OG_IMAGE_RE = re.compile(
+    r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]+content=["\']([^"\']+)["\']'
+    r'|<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\']',
+    re.IGNORECASE,
+)
+_MAX_REFERENCE_IMAGE_BYTES = 4 * 1024 * 1024  # 4 MiB cap
+
+
+def extract_og_image_url(html_text: str, base_url: str) -> str | None:
+    """Extract og:image or twitter:image URL from an HTML head snippet."""
+    if not html_text:
+        return None
+    match = _OG_IMAGE_RE.search(html_text[:80_000])
+    if not match:
+        return None
+    raw = (match.group(1) or match.group(2) or "").strip()
+    if not raw or raw.startswith("data:"):
+        return None
+    resolved = urljoin(base_url, raw)
+    try:
+        return validate_url(resolved)
+    except IngestionError:
+        return None
+
+
+async def download_reference_image(image_url: str, settings: Settings) -> tuple[bytes, str] | None:
+    """Best-effort, SSRF-safe download of an article's hero image for multimodal cover reference."""
+    try:
+        safe_url = validate_url(image_url)
+    except IngestionError:
+        return None
+
+    try:
+        timeout = min(settings.http_timeout_seconds, 6.0)
+        async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
+            resp = await client.get(
+                safe_url,
+                headers={"User-Agent": DEFAULT_USER_AGENT, "Accept": "image/*"},
+            )
+            if resp.status_code != 200:
+                return None
+            content_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if content_type and not content_type.startswith("image/"):
+                return None
+            raw = resp.content
+            if not raw or len(raw) < 1024 or len(raw) > _MAX_REFERENCE_IMAGE_BYTES:
+                return None
+            # Reject SVG — Gemini multimodal image parts expect raster formats
+            if "svg" in content_type or raw.lstrip().startswith(b"<svg"):
+                return None
+            mime = detect_image_mime_type(raw, content_type=content_type)
+            return raw, mime
+    except Exception as exc:
+        logger.debug("Reference image fetch skipped for %s: %s", image_url, exc)
+        return None
+
+
+async def fetch_page_hero_image(page_url: str, settings: Settings) -> tuple[bytes, str] | None:
+    """Fetch a page's og:image / twitter:image bytes cleanly without ever failing article ingestion."""
+    try:
+        safe_url = validate_url(page_url)
+        timeout = min(settings.http_timeout_seconds, 5.0)
+        async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
+            resp = await client.get(
+                safe_url,
+                headers={"User-Agent": DEFAULT_USER_AGENT, "Accept": "text/html"},
+            )
+            if resp.status_code != 200:
+                return None
+            img_url = extract_og_image_url(resp.text, str(resp.url))
+            if not img_url:
+                return None
+        return await download_reference_image(img_url, settings)
+    except Exception as exc:
+        logger.debug("Page hero image probe skipped for %s: %s", page_url, exc)
+        return None
+
+
+def _extract_fxtwitter_hero_url(tweet: dict[str, Any]) -> str | None:
+    """Extract the cover media or first photo URL from a FixTweet API response."""
+    article = tweet.get("article")
+    if isinstance(article, dict):
+        cover = article.get("cover_media") or {}
+        if isinstance(cover, dict):
+            info = cover.get("media_info") or {}
+            url = info.get("original_img_url") or cover.get("url")
+            if isinstance(url, str) and url.strip():
+                return url.strip()
+    media = tweet.get("media") or {}
+    if isinstance(media, dict):
+        photos = media.get("photos") or []
+        if photos and isinstance(photos[0], dict):
+            url = photos[0].get("url")
+            if isinstance(url, str) and url.strip():
+                return url.strip()
+    return None
 
 
 async def ingest_url(url: str, settings: Settings) -> IngestedContent:
@@ -488,13 +589,21 @@ async def ingest_url(url: str, settings: Settings) -> IngestedContent:
     if is_x_url(clean_url):
         logger.info("Detected X/Twitter URL (%s); trying FixTweet API first.", clean_url)
         try:
-            fx_text, fx_title = await fetch_via_fxtwitter(clean_url, settings)
+            fx_res = await fetch_via_fxtwitter(clean_url, settings)
+            if len(fx_res) == 3:
+                fx_text, fx_title, fx_hero_url = fx_res
+            else:
+                fx_text, fx_title = fx_res
+                fx_hero_url = None
+            ref = await download_reference_image(fx_hero_url, settings) if fx_hero_url else None
             return IngestedContent(
                 source_type="url",
                 extraction_method="fxtwitter",
                 text=fx_text,
                 source_url=clean_url,
                 title_hint=fx_title,
+                reference_image_bytes=ref[0] if ref else None,
+                reference_image_mime=ref[1] if ref else None,
             )
         except Exception as fx_exc:
             logger.warning(
@@ -516,11 +625,14 @@ async def ingest_url(url: str, settings: Settings) -> IngestedContent:
     try:
         jina_text = await fetch_via_jina(clean_url, settings)
         if not looks_like_login_wall_or_blocked(jina_text, min_chars=settings.min_extracted_chars):
+            ref = await fetch_page_hero_image(clean_url, settings)
             return IngestedContent(
                 source_type="url",
                 extraction_method="jina_reader",
                 text=jina_text.strip(),
                 source_url=clean_url,
+                reference_image_bytes=ref[0] if ref else None,
+                reference_image_mime=ref[1] if ref else None,
             )
         logger.warning(
             "Jina Reader output for %s looked too short or blocked (%d chars); falling back to Playwright.",
@@ -544,12 +656,15 @@ async def ingest_url(url: str, settings: Settings) -> IngestedContent:
             ) from pw_exc
         raise IngestionError(f"Playwright fallback failed for {clean_url}: {pw_exc}") from pw_exc
 
+    ref = await fetch_page_hero_image(clean_url, settings)
     return IngestedContent(
         source_type="url",
         extraction_method="playwright",
         text=pw_text,
         source_url=clean_url,
         title_hint=title_hint,
+        reference_image_bytes=ref[0] if ref else None,
+        reference_image_mime=ref[1] if ref else None,
     )
 
 

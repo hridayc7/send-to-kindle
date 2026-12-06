@@ -2,9 +2,18 @@ import AuthenticationServices
 import Foundation
 import Observation
 
+enum AppTab: Hashable {
+    case library
+    case send
+    case profile
+}
+
 @MainActor
 @Observable
 final class PressViewModel {
+    // Navigation
+    var selectedTab: AppTab = .library
+
     // Auth & Server config
     var serverBaseURL: String = KeychainStore.serverBaseURL
     var credential: AuthCredential?
@@ -14,7 +23,7 @@ final class PressViewModel {
     var usage: UsageQuota?
     var defaultCoverStyle: CoverMode = .sketch
     var kindleEmail: String = ""
-    var senderEmail: String = "inkstillapp@gmail.com"
+    var senderEmail: String = "hello@simpleink.app"
     var needsOnboarding: Bool = false
     var loginError: String?
     var isSigningIn: Bool = false
@@ -31,17 +40,18 @@ final class PressViewModel {
     // Live Sending & Cover Reveal Stage
     var isLiveStageVisible: Bool = false
     var isSending: Bool = false
+    var isQueuedInCloud: Bool = false
     var isDelivered: Bool = false
     var currentStage: PipelineStage = .ingesting
     var completedStages: Set<PipelineStage> = []
     var elapsedSeconds: Double = 0
-    var liveHeadline: String = "Preparing your edition…"
-    var liveStageEyebrow: String = "IN THE PRESS"
+    var liveHeadline: String = "Preparing your book…"
+    var liveStageEyebrow: String = "GENERATING NOW"
     var draftEyebrow: String?
     var draftTitle: String?
     var draftAuthor: String?
     var draftBadge: String = "EDITION"
-    var draftDomain: String = "inkstill"
+    var draftDomain: String = "simpleink"
     var draftSketchCaption: String = "Fetching source…"
     var draftHideSketchBox: Bool = false
     var sketchIdea: String?
@@ -426,6 +436,7 @@ final class PressViewModel {
     func resendItem(_ item: ArchiveItem) async {
         guard let url = item.sourceURL, !url.isEmpty else { return }
         selectedItem = nil
+        selectedTab = .send
         await performSend(urlString: url, text: nil, imageData: nil, imageName: nil, imageMime: nil, titleHint: nil, mode: coverMode)
     }
 
@@ -436,18 +447,19 @@ final class PressViewModel {
     private func resetLiveStage(mode: CoverMode) {
         isLiveStageVisible = true
         isSending = true
+        isQueuedInCloud = false
         isDelivered = false
         sendError = nil
         currentStage = .ingesting
         completedStages = []
         elapsedSeconds = 0
-        liveStageEyebrow = "IN THE PRESS"
-        liveHeadline = "Preparing your edition…"
+        liveStageEyebrow = "GENERATING NOW"
+        liveHeadline = "Generating your book…"
         draftEyebrow = nil
         draftTitle = nil
         draftAuthor = nil
         draftBadge = "EDITION"
-        draftDomain = "inkstill"
+        draftDomain = "simpleink"
         draftSketchCaption = "Fetching source…"
         draftHideSketchBox = (mode == .none)
         sketchIdea = nil
@@ -490,6 +502,7 @@ final class PressViewModel {
     }
 
     func openBookByID(_ itemID: String) async {
+        selectedTab = .library
         if let existing = archiveItems.first(where: { $0.id == itemID }) {
             selectedItem = existing
             return
@@ -514,7 +527,6 @@ final class PressViewModel {
         resetLiveStage(mode: mode)
         startTimer()
 
-        var activeJobID: String?
         do {
             // 1. Fire-and-forget enqueue on Cloud Run / Cloud Tasks (<200ms)
             let queued = try await client.submitAsyncJob(
@@ -528,25 +540,18 @@ final class PressViewModel {
                 titleHint: titleHint,
                 coverMode: mode
             )
-            activeJobID = queued.jobID
             if let updatedUsage = queued.usage {
                 usage = updatedUsage
             }
 
             // Clear input immediately — safe to close the app or lock phone!
+            isQueuedInCloud = true
             inputText = ""
             clearAttachment()
-            liveStageEyebrow = "IN THE PRESS · SAFE TO CLOSE APP"
-            liveHeadline = queued.headline.isEmpty ? "Queued in InkStill Press…" : queued.headline
+            liveStageEyebrow = "GENERATING NOW"
+            liveHeadline = queued.headline.isEmpty ? "Generating in SimpleInk…" : queued.headline
 
-            // 2. Start Lock Screen & Dynamic Island Live Activity (auto-attaches APNs push token)
-            PushAndActivityManager.shared.startPressActivity(
-                jobID: queued.jobID,
-                sourceLabel: urlString ?? "InkStill Press",
-                title: queued.title.isEmpty ? "InkStill Press" : queued.title
-            )
-
-            // 3. Poll job status while foregrounded to animate LivePressStageView & cover reveal
+            // 2. Poll job status while foregrounded; if closed, Cloud Run finishes & sends push alert
             let deadline = Date().addingTimeInterval(150)
             while Date() < deadline {
                 try await Task.sleep(for: .milliseconds(1400))
@@ -576,9 +581,9 @@ final class PressViewModel {
                     completedStages = Set(PipelineStage.allCases)
                     isDelivered = true
                     let wasEmailed = !(status.item?.kindleEmail.isEmpty ?? true)
-                    liveStageEyebrow = wasEmailed ? "EDITION DELIVERED" : "EDITION READY"
-                    liveHeadline = status.item?.title ?? (status.title.isEmpty ? "Edition Ready" : status.title)
-                    deliveredMessage = wasEmailed ? "✓ Delivered to Kindle" : "✓ Ready to Share"
+                    liveStageEyebrow = wasEmailed ? "DELIVERED" : "READY"
+                    liveHeadline = status.item?.title ?? (status.title.isEmpty ? "Book Ready" : status.title)
+                    deliveredMessage = wasEmailed ? "Delivered to Kindle" : "Ready to Share"
                     stepDetails[.delivering] = status.headline.isEmpty ? deliveredMessage : status.headline
 
                     if let item = status.item {
@@ -592,14 +597,6 @@ final class PressViewModel {
                         archiveItems.insert(item, at: 0)
                     }
 
-                    PushAndActivityManager.shared.endPressActivity(
-                        jobID: queued.jobID,
-                        title: liveHeadline,
-                        headline: status.headline.isEmpty ? deliveredMessage : status.headline,
-                        isDelivered: true,
-                        isFailed: false,
-                        itemID: status.itemID
-                    )
                     isSending = false
                     return
                 }
@@ -608,32 +605,17 @@ final class PressViewModel {
                     stopTimer()
                     liveStageEyebrow = "DELIVERY FAILED"
                     liveHeadline = "Could not complete delivery"
-                    sendError = status.errorDetail.isEmpty ? "Could not press edition." : status.errorDetail
-                    PushAndActivityManager.shared.endPressActivity(
-                        jobID: queued.jobID,
-                        title: status.title.isEmpty ? "InkStill Press" : status.title,
-                        headline: sendError ?? "Delivery failed",
-                        isDelivered: false,
-                        isFailed: true
-                    )
+                    sendError = status.errorDetail.isEmpty ? "Could not generate book." : status.errorDetail
                     await refreshProfile()
                     isSending = false
                     return
                 }
-
-                PushAndActivityManager.shared.updatePressActivity(
-                    jobID: queued.jobID,
-                    stage: status.stage,
-                    headline: status.headline,
-                    title: status.title.isEmpty ? "InkStill Press" : status.title,
-                    progress: status.progress
-                )
             }
 
-            // Still running in cloud after foreground wait — Live Activity & Push will finish it
+            // Still running in cloud after foreground wait — push notification will finish it
             stopTimer()
-            liveStageEyebrow = "RUNNING IN CLOUD"
-            liveHeadline = "Still pressing — watch your Live Activity & notifications"
+            liveStageEyebrow = "CONTINUING IN CLOUD"
+            liveHeadline = "We'll send a notification when your book is ready."
             isSending = false
         } catch KindleAPIError.unauthorized {
             stopTimer()
@@ -643,15 +625,6 @@ final class PressViewModel {
             liveStageEyebrow = "DELIVERY FAILED"
             liveHeadline = "Could not complete delivery"
             sendError = error.localizedDescription
-            if let activeJobID {
-                PushAndActivityManager.shared.endPressActivity(
-                    jobID: activeJobID,
-                    title: "InkStill Press",
-                    headline: error.localizedDescription,
-                    isDelivered: false,
-                    isFailed: true
-                )
-            }
         }
 
         stopTimer()
@@ -702,18 +675,18 @@ final class PressViewModel {
             completedStages = [.ingesting, .formatting]
             elapsedSeconds = 8.4
             liveStageEyebrow = "IN THE PRESS"
-            liveHeadline = "Sketching xkcd-style cover illustration…"
+            liveHeadline = "Creating editorial fine-liner cover…"
             draftEyebrow = "ESSAY · 12 MIN READ"
             draftTitle = "Superintelligence Is Arriving"
             draftAuthor = "Alexandr Wang"
             draftBadge = "X ARTICLE"
             draftDomain = "x.com"
-            draftSketchCaption = "Sketching fine-liner ink illustration…"
-            sketchIdea = "A stick figure calmly adjusting a tiny sundial while an enormous clockwork skyline rises behind them."
+            draftSketchCaption = "Creating editorial fine-liner cover…"
+            sketchIdea = "A brass sundial beside a rising clockwork skyline drawn with clean fine-liner pen strokes."
             stepDetails = [
                 .ingesting: "Extracted via fxtwitter",
                 .formatting: "12 min read · ESSAY",
-                .sketching: "Sketching xkcd-style cover illustration…",
+                .sketching: "Creating editorial fine-liner cover…",
                 .delivering: "Sending to your Kindle inbox",
             ]
         } else if screen == "settings" {

@@ -29,149 +29,132 @@ struct KindleOnboardingView: View {
     static let amazonPersonalDocsURL = URL(string: "https://www.amazon.com/hz/mycd/myx#/home/settings/pdoc")!
 
     var body: some View {
-        VStack {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("PERSONAL PRESS SETUP · 60 SECONDS")
-                        .eyebrowStyle()
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Quick Setup")
+                    .font(.title2.weight(.bold))
+                Text("Pick your default cover style and optionally connect your Kindle email. You can change either anytime in Profile.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
 
-                    Text("Set Up Your Press")
-                        .font(.system(size: 28, weight: .bold, design: .serif))
-                        .foregroundStyle(EInk.ink)
+            // Step 1: Cover Style
+            VStack(alignment: .leading, spacing: 10) {
+                Text("1. Default Cover Style")
+                    .font(.subheadline.weight(.semibold))
+                CoverStylePickerView(selection: $selectedCoverStyle, isDisabled: isSaving)
+            }
+            .padding(16)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                    Text("Pick your default E-Ink book cover style and optionally connect your Kindle — you can change both anytime in Profile.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(EInk.inkMid)
-                }
+            // Step 2: Approve Personal Sender Email
+            VStack(alignment: .leading, spacing: 10) {
+                Text("2. Approve Your Sender Email on Amazon")
+                    .font(.subheadline.weight(.semibold))
 
-                // Step 1: Pick Default Cover Design (3 options)
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("01 · CHOOSE YOUR COVER DESIGN")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(1.3)
-                        .foregroundStyle(EInk.ink)
+                Text("Add this address to Amazon → Personal Document Settings → Approved Personal Document E-mail List:")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-                    CoverStylePickerView(selection: $selectedCoverStyle, isDisabled: isSaving)
-                }
+                HStack(spacing: 8) {
+                    Text(vm.senderEmail)
+                        .font(.footnote.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                Divider().overlay(EInk.ruleSoft)
-
-                // Step 2: Copy sender email & open Amazon Settings
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("02 · APPROVE SENDER ON AMAZON")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(1.3)
-                        .foregroundStyle(EInk.ink)
-
-                    Text("Add this address to your Amazon Approved Personal Document E-mail List:")
-                        .font(.system(size: 13))
-                        .foregroundStyle(EInk.inkMid)
-
-                    HStack(spacing: 8) {
-                        Text(vm.senderEmail)
-                            .font(.system(size: 12.5, design: .monospaced))
-                            .foregroundStyle(EInk.ink)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Button(copiedSender ? "Copied ✓" : "Copy") {
-                            copyToClipboard(vm.senderEmail)
-                            copiedSender = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(2))
-                                copiedSender = false
-                            }
+                    Button(copiedSender ? "Copied" : "Copy") {
+                        copyToClipboard(vm.senderEmail)
+                        copiedSender = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedSender = false
                         }
-                        .buttonStyle(InkButtonStyle(secondary: true))
                     }
-                    .padding(10)
-                    .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
-
-                    #if canImport(SafariServices) && canImport(UIKit)
-                    Button {
-                        showAmazonSettings = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Open Amazon Kindle Settings")
-                            Image(systemName: "arrow.up.right")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(InkButtonStyle(secondary: true))
-                    #else
-                    Link(destination: Self.amazonPersonalDocsURL) {
-                        Text("Open Amazon Kindle Settings ↗")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(InkButtonStyle(secondary: true))
-                    #endif
+                    .font(.subheadline.weight(.semibold))
                 }
+                .padding(12)
+                .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                Divider().overlay(EInk.ruleSoft)
-
-                // Step 3: Enter @kindle.com address
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("03 · ENTER YOUR KINDLE EMAIL")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(1.3)
-                        .foregroundStyle(EInk.ink)
-
-                    Text("Found on the same Amazon page under Send-to-Kindle E-Mail Settings.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(EInk.inkMid)
-
-                    TextField("yourname@kindle.com", text: $kindleEmailInput)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 15, design: .monospaced))
-                        .foregroundStyle(EInk.ink)
-                        #if os(iOS)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .autocorrectionDisabled()
-                        .padding(12)
-                        .inkPrintFrame(borderWidth: 1.5)
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.system(size: 13))
-                            .foregroundStyle(EInk.ink)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .inkPrintFrame(borderWidth: 1, background: EInk.paperSubtle)
-                    }
-
-                    Button {
-                        Task { await saveEmail() }
-                    } label: {
-                        Text(isSaving ? "Saving…" : "Save & Start Reading")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(InkButtonStyle())
-                    .disabled(isSaving || kindleEmailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-
-                // Zero-setup manual share option
+                #if canImport(SafariServices) && canImport(UIKit)
                 Button {
-                    Task { await skipEmailSetup() }
+                    showAmazonSettings = true
                 } label: {
-                    Text("Skip for now — I'll use Share .epub (Kindle App / XTEINK)")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(EInk.inkMid)
-                        .underline()
+                    Label("Open Amazon Kindle Settings", systemImage: "arrow.up.right.square")
+                        .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
+                        .padding(.vertical, 11)
+                        .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(isSaving)
+                #else
+                Link(destination: Self.amazonPersonalDocsURL) {
+                    Label("Open Amazon Kindle Settings", systemImage: "arrow.up.right.square")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                #endif
             }
-            .padding(26)
-            .frame(maxWidth: 500)
-            .inkPrintFrame(borderWidth: 1.5, shadowOffset: 6)
+            .padding(16)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            // Step 3: Enter @kindle.com address
+            VStack(alignment: .leading, spacing: 12) {
+                Text("3. Your Kindle Email")
+                    .font(.subheadline.weight(.semibold))
+
+                TextField("yourname@kindle.com", text: $kindleEmailInput)
+                    .font(.body.monospaced())
+                    #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+                    .padding(12)
+                    .background(EInk.paperSubtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+
+                Button {
+                    Task { await saveEmail() }
+                } label: {
+                    Text(isSaving ? "Saving…" : "Save & Start Reading")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .foregroundStyle(.white)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(kindleEmailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray.opacity(0.4) : EInk.ink)
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(isSaving || kindleEmailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(16)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            Button {
+                Task { await skipEmailSetup() }
+            } label: {
+                Text("Skip for now — I'll use Share .epub")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .disabled(isSaving)
         }
+        .frame(maxWidth: 500)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
         .onAppear {
             kindleEmailInput = vm.kindleEmail
             selectedCoverStyle = CoverMode.onboardingStyles.contains(vm.defaultCoverStyle)

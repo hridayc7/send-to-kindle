@@ -17,9 +17,10 @@ struct CoverStylePickerView: View {
                             .aspectRatio(3.0 / 4.0, contentMode: .fit)
                             .frame(maxWidth: .infinity)
                             .background(EInk.paper)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(
-                                Rectangle()
-                                    .stroke(isSelected ? EInk.ink : EInk.ruleSoft, lineWidth: isSelected ? 2 : 1)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(isSelected ? EInk.ink : Color.black.opacity(0.12), lineWidth: isSelected ? 2 : 1)
                             )
 
                         VStack(alignment: .leading, spacing: 2) {
@@ -44,10 +45,10 @@ struct CoverStylePickerView: View {
                         }
                     }
                     .padding(8)
-                    .background(isSelected ? EInk.paperSubtle : EInk.paper)
+                    .background(isSelected ? EInk.paperSubtle : EInk.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
-                        Rectangle()
-                            .stroke(isSelected ? EInk.ink : EInk.ruleSoft, lineWidth: isSelected ? 1.75 : 1)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(isSelected ? EInk.ink : Color.black.opacity(0.1), lineWidth: isSelected ? 1.75 : 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -83,7 +84,7 @@ struct CoverStylePickerView: View {
                 }
                 Spacer(minLength: 2)
                 Rectangle().fill(EInk.ink).frame(height: 1)
-                Text("inkstill")
+                Text("simpleink")
                     .font(.system(size: 5.5, design: .monospaced))
                     .foregroundStyle(EInk.inkMuted)
             }

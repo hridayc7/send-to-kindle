@@ -255,6 +255,14 @@ class ArchiveStore(ABC):
     async def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
         """List recent PressJobs for a user (newest first)."""
 
+    @abstractmethod
+    async def add_waitlist_entry(self, email: str, note: str = "") -> tuple[int, bool]:
+        """Add an email to the developer beta waitlist. Returns (total_count, created_new)."""
+
+    @abstractmethod
+    async def count_waitlist_entries(self) -> int:
+        """Return total number of developer beta waitlist signups."""
+
 
 class NullArchiveStore(ArchiveStore):
     """No-op store when ARCHIVE_BACKEND=none."""
@@ -307,6 +315,12 @@ class NullArchiveStore(ArchiveStore):
     async def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
         return []
 
+    async def add_waitlist_entry(self, email: str, note: str = "") -> tuple[int, bool]:
+        return 1, True
+
+    async def count_waitlist_entries(self) -> int:
+        return 0
+
 
 class MemoryArchiveStore(ArchiveStore):
     """Thread-safe in-memory per-user archive & profile store for local dev and tests."""
@@ -318,6 +332,7 @@ class MemoryArchiveStore(ArchiveStore):
         self._users: dict[str, UserProfile] = {}
         self._global_daily: dict[str, int] = {}
         self._jobs: dict[str, PressJob] = {}
+        self._waitlist: dict[str, dict[str, str]] = {}
 
     async def save_item(
         self,
@@ -459,6 +474,22 @@ class MemoryArchiveStore(ArchiveStore):
             ordered = sorted(matching, key=lambda x: x.created_at, reverse=True)[:limit]
         return [j.to_public_dict() for j in ordered]
 
+    async def add_waitlist_entry(self, email: str, note: str = "") -> tuple[int, bool]:
+        key = email.strip().lower()
+        with self._lock:
+            created = key not in self._waitlist
+            if created:
+                self._waitlist[key] = {
+                    "email": key,
+                    "note": note.strip()[:280],
+                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+            return len(self._waitlist), created
+
+    async def count_waitlist_entries(self) -> int:
+        with self._lock:
+            return len(self._waitlist)
+
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
@@ -466,6 +497,7 @@ class MemoryArchiveStore(ArchiveStore):
             self._users.clear()
             self._global_daily.clear()
             self._jobs.clear()
+            self._waitlist.clear()
 
 
 class FirestoreArchiveStore(ArchiveStore):
@@ -622,6 +654,7 @@ class FirestoreArchiveStore(ArchiveStore):
             total_books=int(d.get("total_books") or 0),
             apns_device_token=str(d.get("apns_device_token") or ""),
             live_activity_start_token=str(d.get("live_activity_start_token") or ""),
+            personal_sender_email=str(d.get("personal_sender_email") or ""),
         )
 
     def _save_user_sync(self, profile: UserProfile) -> UserProfile:
@@ -816,8 +849,36 @@ class FirestoreArchiveStore(ArchiveStore):
     async def get_job(self, job_id: str) -> PressJob | None:
         return await asyncio.to_thread(self._get_job_sync, job_id)
 
+    def _waitlist_col(self) -> Any:
+        return self._client.collection("waitlist")
+
+    def _add_waitlist_sync(self, email: str, note: str) -> tuple[int, bool]:
+        key = email.strip().lower()
+        ref = self._waitlist_col().document(key)
+        snap = ref.get()
+        created = not snap.exists
+        if created:
+            ref.set(
+                {
+                    "email": key,
+                    "note": note.strip()[:280],
+                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+            )
+        total = sum(1 for _ in self._waitlist_col().stream())
+        return total, created
+
+    def _count_waitlist_sync(self) -> int:
+        return sum(1 for _ in self._waitlist_col().stream())
+
     async def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._list_jobs_sync, user_id, limit)
+
+    async def add_waitlist_entry(self, email: str, note: str = "") -> tuple[int, bool]:
+        return await asyncio.to_thread(self._add_waitlist_sync, email, note)
+
+    async def count_waitlist_entries(self) -> int:
+        return await asyncio.to_thread(self._count_waitlist_sync)
 
 
 _store_lock = threading.Lock()

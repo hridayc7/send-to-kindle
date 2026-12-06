@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -44,9 +45,25 @@ def utc_month_key() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
+def generate_personal_sender_email(
+    uid: str,
+    display_name: str = "",
+    email: str = "",
+    domain: str = "",
+) -> str:
+    """Derive a deterministic, memorable per-user sender address like 'hriday-7a2f@mail.simpleink.app'."""
+    clean_domain = (domain or "").strip().lower().lstrip("@")
+    if not clean_domain:
+        return ""
+    seed = (display_name or "").strip() or (email.split("@")[0] if "@" in (email or "") else "") or "reader"
+    slug = re.sub(r"[^a-z0-9]+", "", seed.lower())[:14] or "reader"
+    suffix = hashlib.sha256(f"simpleink-sender:{uid}".encode("utf-8")).hexdigest()[:4]
+    return f"{slug}-{suffix}@{clean_domain}"
+
+
 @dataclass
 class UserProfile:
-    """Per-user InkStill account settings & quota counters stored in Firestore."""
+    """Per-user SimpleInk account settings & quota counters stored in Firestore."""
 
     uid: str
     provider: str  # "owner" | "apple" | "google" | "reviewer"
@@ -63,6 +80,23 @@ class UserProfile:
     total_books: int = 0
     apns_device_token: str = ""
     live_activity_start_token: str = ""
+    personal_sender_email: str = ""
+
+    def resolve_sender_email(self, settings: Settings | None = None, fallback: str = "") -> str:
+        """Return the user's personalized @mail.simpleink.app sender if domain is configured, else fallback."""
+        domain = (settings.sender_email_domain if settings else "").strip()
+        if domain:
+            if self.personal_sender_email and self.personal_sender_email.lower().endswith(f"@{domain.lower()}"):
+                return self.personal_sender_email
+            generated = generate_personal_sender_email(
+                self.uid,
+                display_name=self.display_name,
+                email=self.email,
+                domain=domain,
+            )
+            self.personal_sender_email = generated
+            return generated
+        return fallback or (settings.effective_sender_email if settings else "")
 
     def usage_dict(self, settings: Settings | None = None) -> dict[str, Any]:
         """Return live quota/usage metrics with automatic UTC day/month rollover."""
@@ -92,6 +126,7 @@ class UserProfile:
         style = (self.cover_style or "sketch").strip().lower()
         if style not in VALID_USER_COVER_STYLES:
             style = "sketch"
+        effective_sender = self.resolve_sender_email(settings, fallback=sender_email)
         return {
             "uid": self.uid,
             "provider": self.provider,
@@ -100,7 +135,7 @@ class UserProfile:
             "kindle_email": self.kindle_email,
             "onboarding_completed": self.onboarding_completed,
             "created_at": self.created_at,
-            "sender_email": sender_email,
+            "sender_email": effective_sender,
             "cover_style": style,
             "push_registered": bool(self.apns_device_token),
             "usage": self.usage_dict(settings),

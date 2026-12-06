@@ -8,12 +8,8 @@ import hashlib
 import hmac
 import logging
 from pathlib import Path
-from typing import Any
 
-from app.apns import (
-    send_alert_notification,
-    send_live_activity_update,
-)
+from app.apns import send_alert_notification
 from app.archive import (
     PressJob,
     create_archive_item,
@@ -39,7 +35,7 @@ def effective_internal_job_secret(settings: Settings) -> str:
     """Derive a stable secret for authenticating Cloud Tasks worker callbacks."""
     if settings.internal_job_secret.strip():
         return settings.internal_job_secret.strip()
-    base = (settings.jwt_secret or settings.api_key or "inkstill-local-dev").strip()
+    base = (settings.jwt_secret or settings.api_key or "simpleink-local-dev").strip()
     return hmac.new(
         base.encode("utf-8"),
         b"inkstill-cloud-tasks-worker-v1",
@@ -96,82 +92,14 @@ async def enqueue_press_job(job: PressJob, settings: Settings) -> str:
     return "asyncio"
 
 
-def _activity_state(
-    *,
-    stage: str,
-    headline: str,
-    title: str,
-    progress: float,
-    is_delivered: bool = False,
-    is_failed: bool = False,
-    item_id: str = "",
-) -> dict[str, Any]:
-    """Match Swift `InkStillPressAttributes.ContentState` JSON keys exactly."""
-    return {
-        "stage": stage,
-        "headline": headline,
-        "title": title,
-        "progress": round(min(1.0, max(0.0, progress)), 2),
-        "isDelivered": is_delivered,
-        "isFailed": is_failed,
-        "itemID": item_id,
-    }
-
-
-async def push_current_job_state_to_activity(job: PressJob, settings: Settings) -> bool:
-    """Immediately push the job's current state (or end) to its attached Live Activity token."""
-    token = (job.live_activity_token or "").strip()
-    if not token:
-        return False
-    event = "end" if job.status in {"done", "failed"} else "update"
-    return await send_live_activity_update(
-        settings,
-        token,
-        event=event,
-        content_state=_activity_state(
-            stage=job.stage,
-            headline=job.headline,
-            title=job.title or "InkStill Press",
-            progress=1.0 if job.status == "done" else job.progress,
-            is_delivered=(job.status == "done"),
-            is_failed=(job.status == "failed"),
-            item_id=job.item_id,
-        ),
-        dismissal_after_seconds=180 if event == "end" else None,
-    )
-
-
-async def _push_job_progress(job: PressJob, settings: Settings, *, event: str = "update") -> None:
-    """Persist updated job status and push Live Activity update if token is attached."""
+async def _save_job_progress(job: PressJob, settings: Settings) -> None:
     store = get_archive_store(settings)
     job.updated_at = now_utc_iso()
     await store.save_job(job)
 
-    # Re-read token in case iOS registered the Live Activity push token right after POST /api/jobs
-    latest = await store.get_job(job.id)
-    token = (latest.live_activity_token if latest else "") or job.live_activity_token
-    if not token:
-        return
-
-    await send_live_activity_update(
-        settings,
-        token,
-        event=event,
-        content_state=_activity_state(
-            stage=job.stage,
-            headline=job.headline,
-            title=job.title or "InkStill Press",
-            progress=job.progress,
-            is_delivered=(job.status == "done"),
-            is_failed=(job.status == "failed"),
-            item_id=job.item_id,
-        ),
-        dismissal_after_seconds=180 if event == "end" else None,
-    )
-
 
 async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
-    """Run an async PressJob end-to-end with Live Activity updates & completion push."""
+    """Run an async PressJob end-to-end and deliver a clean APNs alert notification on completion."""
     store = get_archive_store(settings)
     job = await store.get_job(job_id)
     if job is None:
@@ -192,7 +120,7 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
             if job.image_b64
             else ("Fetching article…" if job.source_url else "Preparing text…")
         )
-        await _push_job_progress(job, settings)
+        await _save_job_progress(job, settings)
 
         image_bytes = base64.b64decode(job.image_b64) if job.image_b64 else None
         ingested = await ingest_content(
@@ -208,7 +136,7 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
         job.stage = "formatting"
         job.progress = 0.40
         job.headline = "Typesetting for E-Ink…"
-        await _push_job_progress(job, settings)
+        await _save_job_progress(job, settings)
 
         provider = get_llm_provider(settings)
         doc = await provider.format_for_kindle(ingested)
@@ -228,12 +156,12 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
         if effective_mode == "woodcut":
             job.headline = "Carving woodcut press cover…"
         elif effective_mode in {"ai", "sketch"}:
-            job.headline = "Drawing ink cover sketch…"
+            job.headline = "Illustrating editorial cover…"
         elif effective_mode == "minimal":
             job.headline = "Typesetting Swiss Editorial cover…"
         else:
             job.headline = "Binding EPUB…"
-        await _push_job_progress(job, settings)
+        await _save_job_progress(job, settings)
 
         cover_bytes = await generate_cover(
             doc,
@@ -241,15 +169,17 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
             source_url=ingested.source_url,
             source_type=ingested.source_type,
             cover_mode=effective_mode,
+            reference_image_bytes=ingested.reference_image_bytes,
+            reference_image_mime=ingested.reference_image_mime,
         )
         thumb_b64 = make_cover_thumbnail_b64(cover_bytes)
 
         job.stage = "delivering"
         job.progress = 0.88
         job.headline = (
-            "Delivering to your Kindle…" if job.kindle_email else "Saving EPUB to your shelf…"
+            "Delivering to your Kindle…" if job.kindle_email else "Saving EPUB to your library…"
         )
-        await _push_job_progress(job, settings)
+        await _save_job_progress(job, settings)
 
         epub_path = await asyncio.to_thread(
             build_epub,
@@ -260,6 +190,13 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
         epub_bytes = await asyncio.to_thread(epub_path.read_bytes)
         epub_filename = epub_path.name
 
+        user_profile = await store.get_user_profile(job.user_id)
+        personal_sender = (
+            user_profile.resolve_sender_email(settings)
+            if user_profile is not None
+            else settings.effective_sender_email
+        )
+
         delivered_via_email = False
         if job.kindle_email:
             await asyncio.to_thread(
@@ -268,6 +205,7 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
                 settings,
                 subject=doc.title,
                 kindle_email=job.kindle_email,
+                from_email=personal_sender,
                 delete_after_send=True,
             )
             epub_path = None
@@ -309,10 +247,8 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
             if delivered_via_email
             else "EPUB ready — tap to Share"
         )
-        await _push_job_progress(job, settings, event="end")
+        await _save_job_progress(job, settings)
 
-        # Send completion banner push notification
-        user_profile = await store.get_user_profile(job.user_id)
         device_token = (user_profile.apns_device_token if user_profile else "") or job.apns_device_token
         if device_token:
             await send_alert_notification(
@@ -341,7 +277,7 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
         job.status = "failed"
         job.error_detail = str(exc)
         job.headline = "Could not press edition"
-        await _push_job_progress(job, settings, event="end")
+        await _save_job_progress(job, settings)
 
         user_profile = await store.get_user_profile(job.user_id)
         device_token = (user_profile.apns_device_token if user_profile else "") or job.apns_device_token
@@ -349,7 +285,7 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
             await send_alert_notification(
                 settings,
                 device_token,
-                title="InkStill couldn't press that link",
+                title="SimpleInk couldn't press that link",
                 body=str(exc)[:140],
                 job_id=job.id,
             )
@@ -364,7 +300,7 @@ async def execute_press_job(job_id: str, settings: Settings) -> PressJob | None:
         job.status = "failed"
         job.error_detail = f"Unexpected error: {exc}"
         job.headline = "Could not press edition"
-        await _push_job_progress(job, settings, event="end")
+        await _save_job_progress(job, settings)
         return job
     finally:
         if epub_path is not None:

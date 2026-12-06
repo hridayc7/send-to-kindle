@@ -22,7 +22,15 @@ def _client_with_settings(settings: Settings) -> TestClient:
 def test_web_ui_serves_html_and_static_assets(base_settings: Settings):
     client = _client_with_settings(base_settings)
     try:
-        r_html = client.get("/")
+        # Root serves SimpleInk landing page + waitlist + video slot
+        r_landing = client.get("/")
+        assert r_landing.status_code == 200
+        assert "text/html" in r_landing.headers["content-type"]
+        assert "SimpleInk" in r_landing.text
+        assert "/api/waitlist" in r_landing.text
+
+        # /app serves the E-Ink web press UI
+        r_html = client.get("/app")
         assert r_html.status_code == 200
         assert "text/html" in r_html.headers["content-type"]
         assert "Send to Kindle" in r_html.text
@@ -384,7 +392,6 @@ def test_fire_and_forget_async_jobs_and_apns_registration(base_settings: Setting
         # 3. Create fire-and-forget job (returns 202 Accepted)
         with (
             patch("app.jobs.get_llm_provider", return_value=mock_provider),
-            patch("app.jobs.send_live_activity_update", new=AsyncMock(return_value=True)) as mock_la,
             patch("app.jobs.send_alert_notification", new=AsyncMock(return_value=True)) as mock_alert,
             patch("app.main.enqueue_press_job", new=AsyncMock(return_value="cloud_tasks")),
         ):
@@ -394,7 +401,6 @@ def test_fire_and_forget_async_jobs_and_apns_registration(base_settings: Setting
                 data={
                     "text": "Some great article text to press in background.",
                     "cover": "woodcut",
-                    "live_activity_token": "la_token_123",
                 },
             )
             assert r_job.status_code == 202
@@ -417,9 +423,7 @@ def test_fire_and_forget_async_jobs_and_apns_registration(base_settings: Setting
             assert done_data["title"] == "Async Fire And Forget"
             assert done_data["item"]["has_epub"] is True
 
-            # Verify Live Activity updates + end + completion push alert fired!
-            assert mock_la.await_count >= 4
-            assert any(call.kwargs.get("event") == "end" for call in mock_la.await_args_list)
+            # Verify clean completion push alert fired!
             mock_alert.assert_awaited_once()
 
             # 5. GET /api/jobs/{job_id} & GET /api/jobs return completed job
@@ -434,18 +438,86 @@ def test_fire_and_forget_async_jobs_and_apns_registration(base_settings: Setting
 
 def test_privacy_support_and_terms_pages(base_settings: Settings):
     """Public /privacy, /support, and /terms pages render HTML with configured sender email."""
-    settings = base_settings.model_copy(update={"sender_email": "inkstillapp@gmail.com"})
+    settings = base_settings.model_copy(update={"sender_email": "hello@simpleink.app"})
     client = _client_with_settings(settings)
     try:
         for path, expected_phrase in [
             ("/privacy", "Privacy Policy"),
-            ("/support", "InkStill Support"),
+            ("/support", "SimpleInk Support"),
             ("/terms", "Terms of Use"),
         ]:
             resp = client.get(path)
             assert resp.status_code == 200
             assert "text/html" in resp.headers["content-type"]
             assert expected_phrase in resp.text
-            assert "inkstillapp@gmail.com" in resp.text
+            assert "hello@simpleink.app" in resp.text
     finally:
         app.dependency_overrides.clear()
+
+
+def test_waitlist_signup_and_deduplication(base_settings: Settings):
+    """POST /api/waitlist validates email, stores signups, and deduplicates repeat addresses."""
+    client = _client_with_settings(base_settings)
+    try:
+        assert client.get("/api/waitlist/count").json() == {"count": 0}
+        assert client.post("/api/waitlist", json={"email": "not-an-email"}).status_code == 400
+
+        r1 = client.post("/api/waitlist", json={"email": "Alice@Example.com", "note": "Kindle Scribe"})
+        assert r1.status_code == 200
+        assert r1.json() == {"joined": True, "already_joined": False, "count": 1}
+
+        r2 = client.post("/api/waitlist", json={"email": "alice@example.com"})
+        assert r2.status_code == 200
+        assert r2.json() == {"joined": True, "already_joined": True, "count": 1}
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_personal_sender_email_and_resend_delivery(base_settings: Settings, tmp_path):
+    """Per-user @mail.simpleink.app sender is generated and sent through Resend when configured."""
+    from app.auth import UserProfile
+    from app.mailer import send_epub_to_kindle
+
+    settings = base_settings.model_copy(
+        update={
+            "sender_email_domain": "mail.simpleink.app",
+            "resend_api_key": "re_test_key_123",
+        }
+    )
+    user = UserProfile(uid="apple:user_42", provider="apple", display_name="Hriday Chhabria", email="h@example.com")
+    personal = user.resolve_sender_email(settings)
+    assert personal.startswith("hridaychhabria-")
+    assert personal.endswith("@mail.simpleink.app")
+
+    epub_file = tmp_path / "sample.epub"
+    epub_file.write_bytes(b"PK\x03\x04fake-epub")
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"id": "email_123"}
+
+    with patch("app.mailer.httpx.post", return_value=mock_resp) as mock_post:
+        send_epub_to_kindle(
+            epub_file,
+            settings,
+            subject="Test Book",
+            kindle_email="reader@kindle.com",
+            from_email=personal,
+            delete_after_send=False,
+        )
+
+    mock_post.assert_called_once()
+    sent_json = mock_post.call_args.kwargs["json"]
+    assert personal in sent_json["from"]
+    assert sent_json["to"] == ["reader@kindle.com"]
+    assert sent_json["attachments"][0]["filename"] == "sample.epub"
+
+
+def test_extract_og_image_url_handles_relative_and_twitter_meta():
+    from app.ingest import extract_og_image_url
+
+    html_og = '<html><head><meta property="og:image" content="/assets/hero.jpg"></head></html>'
+    assert extract_og_image_url(html_og, "https://blog.example.com/post/1") == "https://blog.example.com/assets/hero.jpg"
+
+    html_tw = '<html><head><meta content="https://cdn.example.com/card.png" name="twitter:image"></head></html>'
+    assert extract_og_image_url(html_tw, "https://blog.example.com/") == "https://cdn.example.com/card.png"

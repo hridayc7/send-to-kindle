@@ -47,13 +47,13 @@ class Settings(BaseSettings):
     generate_covers: bool = Field(
         default=True,
         description=(
-            "Generate AI xkcd-style spot illustrations on Kindle EPUB covers when True. "
+            "Generate AI monochrome editorial illustrations on Kindle EPUB covers when True. "
             "When False (or if image generation fails), falls back to typography-only covers."
         ),
     )
     cover_image_model: str = Field(
         default="gemini-nano-banana-2.1",
-        description="Google Gen AI image model used for wordless xkcd-style cover sketches.",
+        description="Google Gen AI image model used for wordless monochrome editorial cover art.",
     )
 
     openai_api_key: str = Field(default="", description="OpenAI API key.")
@@ -122,6 +122,18 @@ class Settings(BaseSettings):
     sender_email: str = Field(
         default="",
         description="Approved sender address (defaults to SMTP_USERNAME if unset).",
+    )
+    resend_api_key: str = Field(
+        default="",
+        description="Optional Resend API key for transactional email via verified domain (overrides SMTP when set).",
+    )
+    sender_email_domain: str = Field(
+        default="",
+        description="Optional verified domain (e.g. 'mail.simpleink.app') for per-user personalized sender addresses.",
+    )
+    testflight_public_url: str = Field(
+        default="",
+        description="Optional TestFlight public beta invite URL displayed on the SimpleInk landing page.",
     )
     kindle_email: str = Field(
         default="hridayc_KDCMPX@kindle.com",

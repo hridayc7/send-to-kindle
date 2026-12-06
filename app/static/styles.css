@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Send to Kindle — Timeless Black & White E-Ink / xkcd Print Press UI
+   SimpleInk — Timeless Black & White E-Ink Print Press UI
    ========================================================================== */
 
 :root {
@@ -533,7 +533,7 @@ body {
   50% { opacity: 1; }
 }
 
-/* Animated xkcd-style pen-sketching illustration frame */
+/* Animated fine-liner pen-sketching illustration frame */
 .draft-sketch-stage {
   flex: 1;
   display: flex;
