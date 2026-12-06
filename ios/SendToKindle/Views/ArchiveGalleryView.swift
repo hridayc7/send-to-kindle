@@ -127,23 +127,6 @@ struct ArchiveGalleryView: View {
                                 } label: {
                                     Label("Re-send to Kindle", systemImage: "arrow.clockwise")
                                 }
-
-                                if let url = URL(string: urlString) {
-                                    Link(destination: url) {
-                                        Label("Open Original", systemImage: "safari")
-                                    }
-                                }
-                            }
-
-                            if !isEditing {
-                                Button {
-                                    withAnimation(.easeOut(duration: 0.18)) {
-                                        isEditing = true
-                                        selectedIDs = [item.id]
-                                    }
-                                } label: {
-                                    Label("Select Multiple…", systemImage: "checkmark.circle")
-                                }
                             }
 
                             Divider()

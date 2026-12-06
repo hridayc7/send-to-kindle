@@ -482,11 +482,6 @@ struct EditorialPressView: View {
                                 } label: {
                                     Label("Re-send to Kindle", systemImage: "arrow.clockwise")
                                 }
-                                if let url = URL(string: urlString) {
-                                    Link(destination: url) {
-                                        Label("Open Original", systemImage: "safari")
-                                    }
-                                }
                             }
                             Divider()
                             Button(role: .destructive) {
