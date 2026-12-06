@@ -317,29 +317,30 @@ struct HeroSendBarView: View {
                     .buttonStyle(.plain)
                 }
             } else {
-                HStack(spacing: 12) {
-                    Image(systemName: "bell.badge.fill")
-                        .font(.title2)
-                        .foregroundStyle(.primary)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Generating now")
-                            .font(.headline)
-                        Text(vm.liveHeadline)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
+                HStack {
+                    Text("Generating now")
+                        .font(.headline)
                     Spacer()
                     Text(String(format: "%.0fs", vm.elapsedSeconds))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
-                ProgressView(value: progressFraction)
-                    .tint(.primary)
+                if let title = vm.draftTitle, !title.isEmpty {
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                }
 
-                Text("Generation will still complete if you close SimpleInk — we'll send you a notification when it's ready.")
+                PressStepChecklistView(
+                    currentStage: vm.currentStage,
+                    completedStages: vm.completedStages,
+                    isSending: vm.isSending,
+                    stepDetails: vm.stepDetails
+                )
+
+                Text("Generation will still complete if you close SimpleInk — we'll notify you when it's ready.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

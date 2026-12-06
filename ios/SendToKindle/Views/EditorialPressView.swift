@@ -308,14 +308,22 @@ struct EditorialPressView: View {
                         .buttonStyle(InkButtonStyle(secondary: true))
                 }
             } else {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small).tint(EInk.ink)
-                    Text(vm.liveHeadline)
-                        .font(.system(size: 15, weight: .semibold, design: .serif))
+                if let title = vm.draftTitle, !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 16, weight: .bold, design: .serif))
                         .foregroundStyle(EInk.ink)
                 }
+
+                PressStepChecklistView(
+                    currentStage: vm.currentStage,
+                    completedStages: vm.completedStages,
+                    isSending: vm.isSending,
+                    stepDetails: vm.stepDetails,
+                    isEditorial: true
+                )
+
                 Text("Generation will still complete if you close SimpleInk — we'll notify you when your book is ready.")
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(EInk.inkMid)
             }
         }

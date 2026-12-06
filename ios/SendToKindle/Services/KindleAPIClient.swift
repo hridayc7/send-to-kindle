@@ -217,7 +217,7 @@ final class KindleAPIClient: Sendable {
         imageFilename: String?,
         imageMimeType: String?,
         titleHint: String?,
-        coverMode: CoverMode
+        coverMode: CoverMode? = nil
     ) async throws -> PressJobResponse {
         let url = try makeURL(baseURL: baseURL, path: "/api/jobs")
         let boundary = "InkStillJob-\(UUID().uuidString)"
@@ -513,7 +513,7 @@ final class KindleAPIClient: Sendable {
         imageFilename: String?,
         imageMimeType: String?,
         titleHint: String?,
-        coverMode: CoverMode
+        coverMode: CoverMode?
     ) -> Data {
         var body = Data()
         func appendField(_ name: String, _ value: String) {
@@ -525,7 +525,7 @@ final class KindleAPIClient: Sendable {
         if let urlString, !urlString.isEmpty { appendField("url", urlString) }
         if let text, !text.isEmpty { appendField("text", text) }
         if let titleHint, !titleHint.isEmpty { appendField("title", titleHint) }
-        appendField("cover", coverMode.rawValue)
+        if let coverMode { appendField("cover", coverMode.rawValue) }
 
         if let imageData, !imageData.isEmpty {
             let filename = imageFilename ?? "screenshot.jpg"

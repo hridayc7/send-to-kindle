@@ -271,3 +271,64 @@ struct OpenBookSketchView: View {
         .frame(width: 84, height: 60)
     }
 }
+
+// MARK: - Calm 4-Step Progressing Checkmark Checklist (Shared by App + Share Sheet)
+
+struct PressStepChecklistView: View {
+    let currentStage: PipelineStage
+    let completedStages: Set<PipelineStage>
+    let isSending: Bool
+    let stepDetails: [PipelineStage: String]
+    var isEditorial: Bool = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(PipelineStage.allCases.enumerated()), id: \.element.id) { idx, stage in
+                let isDone = completedStages.contains(stage)
+                let isActive = !isDone && isSending && currentStage == stage
+
+                if idx > 0 {
+                    Divider()
+                        .overlay(isEditorial ? EInk.ruleSoft : Color.primary.opacity(0.08))
+                }
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stage.title)
+                            .font(isEditorial ? .system(size: 13.5, weight: .semibold, design: .serif) : .subheadline.weight(isActive || isDone ? .semibold : .regular))
+                            .foregroundStyle(isDone || isActive ? .primary : .secondary)
+
+                        if isActive || isDone {
+                            Text(stepDetails[stage] ?? stage.defaultDetail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Group {
+                        if isDone {
+                            Image(systemName: isEditorial ? "checkmark.square.fill" : "checkmark.circle.fill")
+                                .font(.system(size: 19))
+                                .foregroundStyle(.primary)
+                                .transition(.scale.combined(with: .opacity))
+                        } else if isActive {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.primary)
+                        } else {
+                            Image(systemName: isEditorial ? "square" : "circle")
+                                .font(.system(size: 19, weight: .light))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .frame(width: 22, height: 22)
+                }
+                .padding(.vertical, 10)
+                .animation(.easeOut(duration: 0.2), value: isDone)
+            }
+        }
+    }
+}

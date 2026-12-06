@@ -15,7 +15,7 @@ enum SharedPayload: Sendable {
 final class ShareExtensionModel {
     var payload: SharedPayload = .empty
     var isExtracting: Bool = true
-    var coverMode: CoverMode = .sketch
+    var hasAutoStarted: Bool = false
 
     // Shared Keychain auth (inherits Apple/Google session from SimpleInk app)
     var serverBaseURL: String = KeychainStore.serverBaseURL
@@ -26,20 +26,50 @@ final class ShareExtensionModel {
 
     var isUnlocked: Bool { credential != nil }
 
-    // Async generation state
+    // Calm step-by-step generation state
     var isSending: Bool = false
     var isQueuedInCloud: Bool = false
     var isDelivered: Bool = false
     var sendError: String?
     var currentStage: PipelineStage = .ingesting
+    var completedStages: Set<PipelineStage> = []
     var elapsedSeconds: Double = 0
     var headline: String = "Generating now"
     var draftTitle: String?
+    var draftAuthor: String?
     var liveCoverData: Data?
     var deliveredItem: ArchiveItem?
+    var stepDetails: [PipelineStage: String] = [:]
 
     private let client = KindleAPIClient()
     private var timerTask: Task<Void, Never>?
+
+    var sourcePreviewLabel: String {
+        switch payload {
+        case .url(let u):
+            if let host = URL(string: u)?.host { return host.replacingOccurrences(of: "www.", with: "") }
+            return u
+        case .text(let t):
+            return String(t.prefix(64))
+        case .image:
+            return "Shared Screenshot"
+        case .empty:
+            return ""
+        }
+    }
+
+    func extractAndAutoSend(from items: [NSExtensionItem]) async {
+        guard !hasAutoStarted else { return }
+        hasAutoStarted = true
+        await extract(from: items)
+        if isUnlocked {
+            if case .empty = payload {
+                sendError = "Nothing shareable was found in this item."
+            } else {
+                await send()
+            }
+        }
+    }
 
     func extract(from items: [NSExtensionItem]) async {
         isExtracting = true
@@ -88,6 +118,11 @@ final class ShareExtensionModel {
             KeychainStore.saveAPIKey(trimmed)
             credential = cred
             passphraseInput = ""
+            if case .empty = payload {
+                // nothing to auto-send
+            } else {
+                await send()
+            }
         } catch {
             authError = error.localizedDescription
         }
@@ -116,16 +151,24 @@ final class ShareExtensionModel {
         isDelivered = false
         sendError = nil
         currentStage = .ingesting
+        completedStages = []
         elapsedSeconds = 0
-        headline = "Sending to SimpleInk…"
+        headline = "Connecting to SimpleInk…"
         draftTitle = nil
+        draftAuthor = nil
         liveCoverData = nil
         deliveredItem = nil
+        stepDetails = [
+            .ingesting: PipelineStage.ingesting.defaultDetail,
+            .formatting: PipelineStage.formatting.defaultDetail,
+            .sketching: PipelineStage.sketching.defaultDetail,
+            .delivering: PipelineStage.delivering.defaultDetail,
+        ]
 
         startTimer()
 
         do {
-            // 1. Fire-and-forget enqueue (<200ms) -> Cloud Run & Cloud Tasks finish it even if sheet closes!
+            // Zero-input enqueue: coverMode = nil automatically uses the user's Profile default cover style!
             let queued = try await client.submitAsyncJob(
                 baseURL: serverBaseURL,
                 credential: credential,
@@ -135,36 +178,48 @@ final class ShareExtensionModel {
                 imageFilename: imgName,
                 imageMimeType: imgData != nil ? "image/jpeg" : nil,
                 titleHint: nil,
-                coverMode: coverMode
+                coverMode: nil
             )
             isQueuedInCloud = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
             draftTitle = queued.title.isEmpty ? nil : queued.title
-            headline = "Formatting & creating your Kindle book…"
+            headline = "Queued — safe to close anytime"
+            stepDetails[.ingesting] = "Reading source…"
 
-            // 2. If user keeps the Share Sheet open, quietly show completion!
+            // Poll calmly while sheet stays open so checkmarks tick & generated cover appears right here!
             let deadline = Date().addingTimeInterval(150)
             while Date() < deadline {
-                try await Task.sleep(for: .milliseconds(1300))
+                try await Task.sleep(for: .milliseconds(1100))
                 let status = try await client.fetchJobStatus(
                     baseURL: serverBaseURL,
                     credential: credential,
                     jobID: queued.jobID
                 )
                 if let st = PipelineStage(rawValue: status.stage) {
-                    currentStage = st
+                    setActive(st)
+                    if !status.headline.isEmpty {
+                        stepDetails[st] = status.headline
+                    }
                 }
                 if !status.title.isEmpty { draftTitle = status.title }
+                if !status.author.isEmpty { draftAuthor = status.author }
                 if !status.headline.isEmpty { headline = status.headline }
 
                 if status.status == "done" {
                     stopTimer()
+                    completedStages = Set(PipelineStage.allCases)
                     isDelivered = true
                     deliveredItem = status.item
                     headline = status.item?.title ?? (status.title.isEmpty ? "Book Ready" : status.title)
+                    stepDetails[.delivering] = (status.item?.kindleEmail.isEmpty ?? true)
+                        ? "Saved to your library"
+                        : "Sent to your Kindle"
                     if let item = status.item, let coverPath = item.coverURL,
                        let data = try? await client.fetchCoverData(baseURL: serverBaseURL, credential: credential, coverPath: coverPath) {
                         liveCoverData = data
+                        stepDetails[.sketching] = "Cover ready"
                     }
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
                     break
                 }
                 if status.status == "failed" {
@@ -200,13 +255,10 @@ final class ShareExtensionModel {
         )
     }
 
-    var progressFraction: Double {
-        if isDelivered { return 1.0 }
-        switch currentStage {
-        case .ingesting: return 0.22
-        case .formatting: return 0.48
-        case .sketching: return 0.74
-        case .delivering: return 0.92
+    private func setActive(_ stage: PipelineStage) {
+        currentStage = stage
+        for s in PipelineStage.allCases where s.orderIndex < stage.orderIndex {
+            completedStages.insert(s)
         }
     }
 
@@ -215,7 +267,7 @@ final class ShareExtensionModel {
         let start = Date()
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(200))
+                try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled, let self else { break }
                 self.elapsedSeconds = Date().timeIntervalSince(start)
             }
@@ -307,12 +359,14 @@ final class ShareExtensionModel {
     }
 }
 
+/// Zero-input, calm, auto-starting SimpleInk Share Sheet.
+/// Immediately queues using the user's saved Profile cover style, ticks checkmarks live,
+/// reveals the generated 3:4 cover right inside the sheet, and lets you close safely at any moment.
 struct ShareExtensionView: View {
     let extensionItems: [NSExtensionItem]
     let onDismiss: () -> Void
 
     @State private var model = ShareExtensionModel()
-    @State private var showCoverOptions = false
     @State private var isPreparingEpub = false
     @State private var epubShareItem: ShareableFileItem?
 
@@ -331,10 +385,8 @@ struct ShareExtensionView: View {
                         .padding(.vertical, 56)
                     } else if !model.isUnlocked {
                         unlockCard
-                    } else if model.isSending || model.isQueuedInCloud || model.isDelivered {
-                        generatingNotificationView
                     } else {
-                        composeView
+                        seamlessProgressView
                     }
                 }
                 .padding(16)
@@ -356,7 +408,7 @@ struct ShareExtensionView: View {
                 .presentationDetents([.medium, .large])
         }
         .task {
-            await model.extract(from: extensionItems)
+            await model.extractAndAutoSend(from: extensionItems)
         }
     }
 
@@ -364,7 +416,7 @@ struct ShareExtensionView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Sign In Required", systemImage: "person.crop.circle.badge.exclamationmark")
                 .font(.headline)
-            Text("Open the SimpleInk app once to sign in with Apple or Google — sharing from any app will work automatically.")
+            Text("Open the SimpleInk app once to sign in with Apple or Google — sharing will start automatically next time.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -395,117 +447,12 @@ struct ShareExtensionView: View {
         .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var composeView: some View {
+    private var seamlessProgressView: some View {
         VStack(spacing: 16) {
-            // Shared content preview
-            VStack(alignment: .leading, spacing: 8) {
-                switch model.payload {
-                case .url(let url):
-                    Label("Shared Link", systemImage: "link")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(url)
-                        .font(.subheadline.monospaced())
-                        .lineLimit(4)
-                case .text(let text):
-                    Label("Shared Text", systemImage: "doc.text")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(text)
-                        .font(.body)
-                        .lineLimit(6)
-                case .image(let data, _):
-                    Label("Shared Image", systemImage: "photo")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    if let img = Image(jpegOrPNGData: data) {
-                        img
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 190)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                case .empty:
-                    Label("Nothing to Send", systemImage: "exclamationmark.circle")
-                        .font(.subheadline.weight(.semibold))
-                    Text("No link, text, or image could be read from this item.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            // Compact collapsible cover style row
-            VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        showCoverOptions.toggle()
-                    }
-                } label: {
-                    HStack {
-                        Label("Cover Style", systemImage: "book.closed")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Text(model.coverMode.label)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Image(systemName: showCoverOptions ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                if showCoverOptions {
-                    Picker("Cover Style", selection: $model.coverMode) {
-                        ForEach(CoverMode.allCases) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            if let err = model.sendError {
-                Text(err)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
-            Button {
-                Task { await model.send() }
-            } label: {
-                Label("Send to Kindle", systemImage: "paperplane.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .foregroundStyle(EInk.primaryButtonFg)
-                    .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled({
-                if case .empty = model.payload { return true }
-                return false
-            }())
-        }
-    }
-
-    /// Clean, reassuring "Generating now" notification view with explicit safe-to-close button.
-    private var generatingNotificationView: some View {
-        VStack(spacing: 18) {
             if let err = model.sendError {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 36))
+                        .font(.system(size: 32))
                         .foregroundStyle(.red)
                     Text("Could Not Send")
                         .font(.headline)
@@ -529,136 +476,125 @@ struct ShareExtensionView: View {
                         .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
-            } else if model.isDelivered {
+            } else {
+                // Header + Generated Cover Image (appears right here as soon as cover is ready!)
                 VStack(spacing: 14) {
+                    HStack {
+                        Text(model.isDelivered ? "Ready" : "Generating now")
+                            .font(.headline)
+                        Spacer()
+                        Text(String(format: "%.0fs", model.elapsedSeconds))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
                     if let data = model.liveCoverData, let img = Image(jpegOrPNGData: data) {
                         img
                             .resizable()
                             .scaledToFill()
                             .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                            .frame(width: 150)
+                            .frame(width: 156)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(EInk.cardBorder, lineWidth: 0.75)
                             )
                             .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
-                    } else {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 42))
-                            .foregroundStyle(.green)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
 
-                    Text("Delivered to Kindle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.green)
-
-                    Text(model.headline)
-                        .font(.headline)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity)
-                .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-                VStack(spacing: 10) {
-                    if let item = model.deliveredItem, item.hasEpub {
-                        Button {
-                            Task {
-                                isPreparingEpub = true
-                                defer { isPreparingEpub = false }
-                                if let url = try? await model.downloadEpubURL(for: item) {
-                                    epubShareItem = ShareableFileItem(url: url)
-                                }
-                            }
-                        } label: {
-                            Label(
-                                isPreparingEpub ? "Preparing .epub…" : "Share .epub (Kindle / Books / Files)",
-                                systemImage: "square.and.arrow.up"
-                            )
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .foregroundStyle(.primary)
-                            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isPreparingEpub)
-                    }
-
-                    Button {
-                        onDismiss()
-                    } label: {
-                        Text("Done")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .foregroundStyle(EInk.primaryButtonFg)
-                            .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
-            } else {
-                // Active "Generating now" notification card
-                VStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(EInk.controlFill)
-                            .frame(width: 60, height: 60)
-                        Image(systemName: "bell.badge.fill")
-                            .font(.system(size: 26))
-                            .foregroundStyle(.primary)
-                    }
-
-                    VStack(spacing: 6) {
-                        Text("Generating now")
-                            .font(.title3.weight(.bold))
-
-                        if let title = model.draftTitle, !title.isEmpty {
+                    if let title = model.draftTitle, !title.isEmpty {
+                        VStack(spacing: 3) {
                             Text(title)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.primary)
+                                .font(.subheadline.weight(.semibold))
                                 .multilineTextAlignment(.center)
                                 .lineLimit(2)
+                            if let author = model.draftAuthor, !author.isEmpty {
+                                Text(author)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
-
-                        Text(model.headline)
+                    } else if !model.sourcePreviewLabel.isEmpty {
+                        Text(model.sourcePreviewLabel)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
 
-                    ProgressView(value: model.progressFraction)
-                        .tint(.primary)
-                        .padding(.horizontal, 8)
-
-                    Text("Generation will still complete if you close this — we'll send you a notification when your book is ready.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 2)
+                    // Classic progressing 4-step checkmark checklist
+                    PressStepChecklistView(
+                        currentStage: model.currentStage,
+                        completedStages: model.completedStages,
+                        isSending: model.isSending,
+                        stepDetails: model.stepDetails
+                    )
                 }
-                .padding(22)
+                .padding(18)
                 .frame(maxWidth: .infinity)
                 .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .animation(.easeOut(duration: 0.25), value: model.liveCoverData != nil)
 
-                if model.isQueuedInCloud {
-                    Button {
-                        onDismiss()
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text("Close — Continues in Background")
-                                .font(.headline)
-                            Text("Generation will still complete")
-                                .font(.caption)
-                                .opacity(0.85)
+                // Calm action footer
+                if model.isDelivered {
+                    VStack(spacing: 10) {
+                        if let item = model.deliveredItem, item.hasEpub {
+                            Button {
+                                Task {
+                                    isPreparingEpub = true
+                                    defer { isPreparingEpub = false }
+                                    if let url = try? await model.downloadEpubURL(for: item) {
+                                        epubShareItem = ShareableFileItem(url: url)
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    isPreparingEpub ? "Preparing .epub…" : "Share .epub (Kindle / Books / Files)",
+                                    systemImage: "square.and.arrow.up"
+                                )
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .foregroundStyle(.primary)
+                                .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isPreparingEpub)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .foregroundStyle(EInk.primaryButtonFg)
-                        .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        Button {
+                            onDismiss()
+                        } label: {
+                            Text("Done")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .foregroundStyle(EInk.primaryButtonFg)
+                                .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                } else if model.isQueuedInCloud {
+                    VStack(spacing: 10) {
+                        Button {
+                            onDismiss()
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text("Close — Continues in Background")
+                                    .font(.headline)
+                                Text("Generation will still complete & notify you")
+                                    .font(.caption)
+                                    .opacity(0.8)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .foregroundStyle(EInk.primaryButtonFg)
+                            .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
