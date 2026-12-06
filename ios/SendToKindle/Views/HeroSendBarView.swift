@@ -9,17 +9,23 @@ import AppKit
 
 struct HeroSendBarView: View {
     @Bindable var vm: PressViewModel
+    @AppStorage("simpleink_dismissed_share_tip") private var dismissedShareTip: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showCoverOptions: Bool = false
+
+    private var hasDraftContent: Bool {
+        vm.attachedImageData != nil || !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             // Active generation or completion status card
             if vm.isLiveStageVisible {
                 statusCard
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            // Main Composer Card
+            // Step 1 (Always visible): Clean, focused composer card
             VStack(alignment: .leading, spacing: 14) {
                 TextField(
                     "Paste a link, X post, or type notes…",
@@ -28,7 +34,7 @@ struct HeroSendBarView: View {
                 )
                 .font(.body)
                 .lineLimit(3...8)
-                .frame(minHeight: 84, alignment: .topLeading)
+                .frame(minHeight: 88, alignment: .topLeading)
                 .disabled(vm.isSending)
 
                 if let data = vm.attachedImageData, let name = vm.attachedImageName {
@@ -82,9 +88,13 @@ struct HeroSendBarView: View {
 
                     Spacer()
 
-                    if !vm.inputText.isEmpty {
+                    if hasDraftContent {
                         Button("Clear") {
-                            vm.inputText = ""
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                vm.inputText = ""
+                                vm.clearAttachment()
+                                showCoverOptions = false
+                            }
                         }
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -94,50 +104,6 @@ struct HeroSendBarView: View {
             }
             .padding(16)
             .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            // Cover Style Selector Card
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Cover Style")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(vm.coverMode.shortDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Picker("Cover Style", selection: $vm.coverMode) {
-                    ForEach(CoverMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-            .padding(16)
-            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            // Destination summary
-            HStack(spacing: 8) {
-                Image(systemName: vm.kindleEmail.isEmpty ? "doc.richtext" : "envelope.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(
-                    vm.kindleEmail.isEmpty
-                        ? "Saves to your Library as a shareable .epub"
-                        : "Delivering to \(vm.kindleEmail)"
-                )
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                Spacer()
-                if let q = vm.usage, !q.isUnlimited, q.dailyLimit > 0 {
-                    Text("\(q.dailyUsed)/\(q.dailyLimit) today")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 6)
 
             if let error = vm.sendError {
                 HStack(alignment: .top, spacing: 10) {
@@ -152,52 +118,131 @@ struct HeroSendBarView: View {
                 .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            // Primary Send Button
-            Button {
-                Task { await vm.submitCurrentInput() }
-            } label: {
-                HStack(spacing: 8) {
-                    if vm.isSending {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(EInk.primaryButtonFg)
-                    } else {
-                        Image(systemName: "paperplane.fill")
+            // Step 2 (Progressively disclosed once user enters a link, text, or image)
+            if hasDraftContent || vm.isSending {
+                VStack(spacing: 12) {
+                    // Compact 1-line cover override row (expands only if user wants to change default)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                showCoverOptions.toggle()
+                            }
+                        } label: {
+                            HStack {
+                                Label("Cover Style", systemImage: "book.closed")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text(vm.coverMode.label)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: showCoverOptions ? "chevron.up" : "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        if showCoverOptions {
+                            Picker("Cover Style", selection: $vm.coverMode) {
+                                ForEach(CoverMode.allCases) { mode in
+                                    Text(mode.label).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+
+                            Text(vm.coverMode.shortDescription)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    Text(vm.isSending ? "Generating…" : "Send to Kindle")
-                        .font(.headline)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 13)
+                    .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    // Primary Send Button
+                    Button {
+                        showCoverOptions = false
+                        Task { await vm.submitCurrentInput() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if vm.isSending {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(EInk.primaryButtonFg)
+                            } else {
+                                Image(systemName: "paperplane.fill")
+                            }
+                            Text(vm.isSending ? "Generating…" : "Send to Kindle")
+                                .font(.headline)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .foregroundStyle(vm.canSubmit ? EInk.primaryButtonFg : Color.secondary)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(vm.canSubmit ? EInk.primaryButtonBg : EInk.controlFill)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!vm.canSubmit)
+
+                    // Quiet delivery footer
+                    HStack(spacing: 6) {
+                        Image(systemName: vm.kindleEmail.isEmpty ? "doc.richtext" : "envelope")
+                            .font(.caption2)
+                        Text(
+                            vm.kindleEmail.isEmpty
+                                ? "Saves .epub to your Library"
+                                : "Delivering to \(vm.kindleEmail)"
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        Spacer()
+                        if let q = vm.usage, !q.isUnlimited, q.dailyLimit > 0 {
+                            Text("\(q.dailyUsed)/\(q.dailyLimit) today")
+                                .monospacedDigit()
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .foregroundStyle(vm.canSubmit ? EInk.primaryButtonFg : Color.secondary)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(vm.canSubmit ? EInk.primaryButtonBg : EInk.controlFill)
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(!vm.canSubmit)
-
-            // Tip card for Safari / X Share Sheet
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.title3)
-                    .foregroundStyle(.primary)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Tip: Send straight from Safari or X")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Tap the iOS Share icon on any article or post and pick SimpleInk. You can close the sheet right away — we'll notify you when it's ready.")
-                        .font(.caption)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            } else if !dismissedShareTip && !vm.isLiveStageVisible {
+                // Quiet, dismissible tip shown only when composer is empty
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+
+                    Text("Or share any link directly from Safari or X using the iOS Share menu.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            dismissedShareTip = true
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .padding(4)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss tip")
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .background(EInk.cardBackground.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .transition(.opacity)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .animation(.easeOut(duration: 0.2), value: vm.isLiveStageVisible)
+        .animation(.easeOut(duration: 0.22), value: hasDraftContent)
+        .animation(.easeOut(duration: 0.22), value: vm.isLiveStageVisible)
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
@@ -222,7 +267,7 @@ struct HeroSendBarView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(Color.black.opacity(0.1), lineWidth: 0.75)
+                                    .stroke(EInk.cardBorder, lineWidth: 0.75)
                             )
                     } else {
                         Image(systemName: "checkmark.circle.fill")

@@ -312,6 +312,7 @@ struct ShareExtensionView: View {
     let onDismiss: () -> Void
 
     @State private var model = ShareExtensionModel()
+    @State private var showCoverOptions = false
     @State private var isPreparingEpub = false
     @State private var epubShareItem: ShareableFileItem?
 
@@ -436,20 +437,40 @@ struct ShareExtensionView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            // Cover style selector
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Cover Style")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Picker("Cover Style", selection: $model.coverMode) {
-                    ForEach(CoverMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
+            // Compact collapsible cover style row
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        showCoverOptions.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Label("Cover Style", systemImage: "book.closed")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text(model.coverMode.label)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: showCoverOptions ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
                 }
-                .pickerStyle(.segmented)
+                .buttonStyle(.plain)
+
+                if showCoverOptions {
+                    Picker("Cover Style", selection: $model.coverMode) {
+                        ForEach(CoverMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
             }
-            .padding(16)
-            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             if let err = model.sendError {
                 Text(err)
