@@ -9,9 +9,11 @@ import AppKit
 
 struct HeroSendBarView: View {
     @Bindable var vm: PressViewModel
+    var onContinueInBackground: (() -> Void)? = nil
     @AppStorage("simpleink_dismissed_share_tip") private var dismissedShareTip: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showCoverOptions: Bool = false
+    @FocusState private var isComposerFocused: Bool
 
     private var hasDraftContent: Bool {
         vm.attachedImageData != nil || !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -35,6 +37,7 @@ struct HeroSendBarView: View {
                 .font(.body)
                 .lineLimit(3...8)
                 .frame(minHeight: 88, alignment: .topLeading)
+                .focused($isComposerFocused)
                 .disabled(vm.isSending)
 
                 if let data = vm.attachedImageData, let name = vm.attachedImageName {
@@ -67,6 +70,7 @@ struct HeroSendBarView: View {
 
                 HStack(spacing: 10) {
                     Button {
+                        isComposerFocused = false
                         pasteFromClipboard()
                     } label: {
                         Label("Paste", systemImage: "doc.on.clipboard")
@@ -90,7 +94,8 @@ struct HeroSendBarView: View {
 
                     if hasDraftContent {
                         Button("Clear") {
-                            withAnimation(.easeOut(duration: 0.18)) {
+                            isComposerFocused = false
+                            withAnimation(.snappy(duration: 0.2)) {
                                 vm.inputText = ""
                                 vm.clearAttachment()
                                 showCoverOptions = false
@@ -121,10 +126,10 @@ struct HeroSendBarView: View {
             // Step 2 (Progressively disclosed once user enters a link, text, or image)
             if hasDraftContent || vm.isSending {
                 VStack(spacing: 12) {
-                    // Compact 1-line cover override row (expands only if user wants to change default)
                     VStack(alignment: .leading, spacing: 12) {
                         Button {
-                            withAnimation(.easeOut(duration: 0.2)) {
+                            isComposerFocused = false
+                            withAnimation(.snappy(duration: 0.22)) {
                                 showCoverOptions.toggle()
                             }
                         } label: {
@@ -160,8 +165,8 @@ struct HeroSendBarView: View {
                     .padding(.vertical, 13)
                     .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                    // Primary Send Button
                     Button {
+                        isComposerFocused = false
                         showCoverOptions = false
                         Task { await vm.submitCurrentInput() }
                     } label: {
@@ -187,7 +192,6 @@ struct HeroSendBarView: View {
                     .buttonStyle(.plain)
                     .disabled(!vm.canSubmit)
 
-                    // Quiet delivery footer
                     HStack(spacing: 6) {
                         Image(systemName: vm.kindleEmail.isEmpty ? "doc.richtext" : "envelope")
                             .font(.caption2)
@@ -210,7 +214,6 @@ struct HeroSendBarView: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             } else if !dismissedShareTip && !vm.isLiveStageVisible {
-                // Quiet, dismissible tip shown only when composer is empty
                 HStack(alignment: .center, spacing: 10) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.subheadline)
@@ -223,7 +226,7 @@ struct HeroSendBarView: View {
                     Spacer(minLength: 4)
 
                     Button {
-                        withAnimation(.easeOut(duration: 0.18)) {
+                        withAnimation(.snappy(duration: 0.2)) {
                             dismissedShareTip = true
                         }
                     } label: {
@@ -240,11 +243,29 @@ struct HeroSendBarView: View {
                 .background(EInk.cardBackground.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .transition(.opacity)
             }
+
+            // Invisible spacer area so tapping anywhere below the composer cleanly dismisses keyboard
+            Color.clear
+                .frame(minHeight: 80)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    isComposerFocused = false
+                }
         }
-        .animation(.easeOut(duration: 0.22), value: hasDraftContent)
-        .animation(.easeOut(duration: 0.22), value: vm.isLiveStageVisible)
+        .animation(.snappy(duration: 0.24), value: hasDraftContent)
+        .animation(.snappy(duration: 0.24), value: vm.isLiveStageVisible)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    isComposerFocused = false
+                }
+                .fontWeight(.semibold)
+            }
+        }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
+            isComposerFocused = false
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self) {
                     vm.attachImage(data: data, name: "screenshot.jpg", mimeType: "image/jpeg")
@@ -292,6 +313,7 @@ struct HeroSendBarView: View {
                 HStack(spacing: 10) {
                     if let item = vm.lastDeliveredItem {
                         Button {
+                            onContinueInBackground?()
                             vm.selectedItem = item
                         } label: {
                             Text("View Book")
@@ -346,9 +368,13 @@ struct HeroSendBarView: View {
 
                 if vm.isQueuedInCloud {
                     Button {
-                        vm.selectedTab = .library
+                        if let onContinueInBackground {
+                            onContinueInBackground()
+                        } else {
+                            vm.selectedTab = .library
+                        }
                     } label: {
-                        Text("Continue in Background")
+                        Text("Close — Continues in Background")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
@@ -362,16 +388,6 @@ struct HeroSendBarView: View {
         .padding(16)
         .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
-    }
-
-    private var progressFraction: Double {
-        if vm.isDelivered { return 1.0 }
-        switch vm.currentStage {
-        case .ingesting: return 0.2
-        case .formatting: return 0.45
-        case .sketching: return 0.72
-        case .delivering: return 0.9
-        }
     }
 
     private func pasteFromClipboard() {

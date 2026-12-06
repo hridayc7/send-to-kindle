@@ -4,8 +4,8 @@ import Observation
 
 enum AppTab: Hashable {
     case library
-    case send
     case profile
+    case search
 }
 
 @MainActor
@@ -13,6 +13,7 @@ enum AppTab: Hashable {
 final class PressViewModel {
     // Navigation
     var selectedTab: AppTab = .library
+    var showSendSheet: Bool = false
 
     // Auth & Server config
     var serverBaseURL: String = KeychainStore.serverBaseURL
@@ -444,7 +445,7 @@ final class PressViewModel {
     func resendItem(_ item: ArchiveItem) async {
         guard let url = item.sourceURL, !url.isEmpty else { return }
         selectedItem = nil
-        selectedTab = .send
+        showSendSheet = true
         await performSend(urlString: url, text: nil, imageData: nil, imageName: nil, imageMime: nil, titleHint: nil, mode: coverMode)
     }
 

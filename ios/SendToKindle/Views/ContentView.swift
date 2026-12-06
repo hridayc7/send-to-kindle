@@ -22,6 +22,7 @@ struct ContentView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 32)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .background(EInk.groupedBackground)
             } else if vm.needsOnboarding {
                 NavigationStack {
@@ -30,6 +31,7 @@ struct ContentView: View {
                             .padding(.horizontal, 20)
                             .padding(.vertical, 16)
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .background(EInk.groupedBackground)
                     .navigationTitle("Welcome to SimpleInk")
                     #if os(iOS)
@@ -45,6 +47,9 @@ struct ContentView: View {
         .tint(.primary)
         .sheet(item: $vm.selectedItem) { item in
             BookDetailSheetView(item: item, vm: vm)
+        }
+        .sheet(isPresented: $vm.showSendSheet) {
+            sendSheet
         }
         .task {
             await vm.bootstrap()
@@ -85,35 +90,51 @@ struct ContentView: View {
         .background(EInk.groupedBackground)
     }
 
+    // MARK: - Option A Native Tab Bar (Library · Profile + Liquid Glass Search Tab)
+
+    @ViewBuilder
     private var mainTabView: some View {
-        TabView(selection: $vm.selectedTab) {
-            libraryTab
-                .tabItem {
-                    Label("Library", systemImage: "books.vertical")
+        if #available(iOS 18.0, macOS 15.0, *) {
+            TabView(selection: $vm.selectedTab) {
+                Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
+                    libraryTab(includeInlineSearch: false)
                 }
-                .tag(AppTab.library)
 
-            sendTab
-                .tabItem {
-                    Label("Send", systemImage: "paperplane.fill")
+                Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) {
+                    profileTab
                 }
-                .tag(AppTab.send)
 
-            profileTab
-                .tabItem {
-                    Label("Profile", systemImage: "person.crop.circle")
+                Tab(value: AppTab.search, role: .search) {
+                    searchTab
                 }
-                .tag(AppTab.profile)
+            }
+        } else {
+            TabView(selection: $vm.selectedTab) {
+                libraryTab(includeInlineSearch: true)
+                    .tabItem {
+                        Label("Library", systemImage: "books.vertical")
+                    }
+                    .tag(AppTab.library)
+
+                profileTab
+                    .tabItem {
+                        Label("Profile", systemImage: "person.crop.circle")
+                    }
+                    .tag(AppTab.profile)
+            }
         }
     }
 
-    private var libraryTab: some View {
+    // MARK: - Library Tab
+
+    @ViewBuilder
+    private func libraryTab(includeInlineSearch: Bool) -> some View {
         NavigationStack {
-            ScrollView {
+            let content = ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if vm.isSending {
                         Button {
-                            vm.selectedTab = .send
+                            vm.showSendSheet = true
                         } label: {
                             HStack(spacing: 12) {
                                 ProgressView()
@@ -138,83 +159,37 @@ struct ContentView: View {
                             .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
                         }
                         .buttonStyle(.plain)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
                     ArchiveGalleryView(
                         vm: vm,
                         isEditing: $isEditingLibrary,
-                        selectedIDs: $selectedLibraryIDs
+                        selectedIDs: $selectedLibraryIDs,
+                        showCategoryPills: true
                     )
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, isEditingLibrary ? 84 : 32)
+                .animation(.snappy(duration: 0.26), value: vm.isSending)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(EInk.groupedBackground)
             .navigationTitle(isEditingLibrary ? (selectedLibraryIDs.isEmpty ? "Select Books" : "\(selectedLibraryIDs.count) Selected") : "Library")
-            .searchable(text: $vm.searchQuery, prompt: "Title, author, or source")
             .refreshable {
                 await vm.loadArchive()
             }
             .safeAreaInset(edge: .bottom) {
                 if isEditingLibrary {
-                    HStack(spacing: 12) {
-                        Button {
-                            let visibleIDs = Set(vm.filteredArchiveItems.map(\.id))
-                            if selectedLibraryIDs == visibleIDs {
-                                selectedLibraryIDs.removeAll()
-                            } else {
-                                selectedLibraryIDs = visibleIDs
-                            }
-                        } label: {
-                            let allSelected = !vm.filteredArchiveItems.isEmpty
-                                && selectedLibraryIDs.count == vm.filteredArchiveItems.count
-                            Text(allSelected ? "Deselect All" : "Select All")
-                                .font(.subheadline.weight(.medium))
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Button(role: .destructive) {
-                            let ids = selectedLibraryIDs
-                            isBulkDeleting = true
-                            Task {
-                                await vm.deleteItems(ids: ids)
-                                selectedLibraryIDs.removeAll()
-                                isBulkDeleting = false
-                                isEditingLibrary = false
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isBulkDeleting {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Image(systemName: "trash")
-                                }
-                                Text(selectedLibraryIDs.isEmpty ? "Delete" : "Delete (\(selectedLibraryIDs.count))")
-                                    .font(.subheadline.weight(.semibold))
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(selectedLibraryIDs.isEmpty ? Color.secondary : Color.white)
-                            .background(
-                                Capsule().fill(selectedLibraryIDs.isEmpty ? EInk.controlFill : Color.red)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(selectedLibraryIDs.isEmpty || isBulkDeleting)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial)
+                    bulkDeleteBar
                 }
             }
             .toolbar {
                 if !vm.archiveItems.isEmpty {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(isEditingLibrary ? "Done" : "Select") {
-                            withAnimation(.easeOut(duration: 0.18)) {
+                            withAnimation(.snappy(duration: 0.22)) {
                                 isEditingLibrary.toggle()
                                 if !isEditingLibrary {
                                     selectedLibraryIDs.removeAll()
@@ -226,7 +201,7 @@ struct ContentView: View {
                 if !isEditingLibrary {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
-                            vm.selectedTab = .send
+                            vm.showSendSheet = true
                         } label: {
                             Image(systemName: "plus")
                         }
@@ -234,21 +209,132 @@ struct ContentView: View {
                     }
                 }
             }
+
+            if includeInlineSearch {
+                content.searchable(text: $vm.searchQuery, prompt: "Title, author, or source")
+            } else {
+                content
+            }
         }
     }
 
-    private var sendTab: some View {
+    // MARK: - Dedicated Native Search Tab
+
+    private var searchTab: some View {
         NavigationStack {
             ScrollView {
-                HeroSendBarView(vm: vm)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 32)
+                VStack(alignment: .leading, spacing: 16) {
+                    ArchiveGalleryView(
+                        vm: vm,
+                        isEditing: .constant(false),
+                        selectedIDs: .constant([]),
+                        showCategoryPills: true
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(EInk.groupedBackground)
-            .navigationTitle("Send")
+            .navigationTitle("Search")
+            .searchable(text: $vm.searchQuery, prompt: "Title, author, or source")
         }
     }
+
+    // MARK: - Sleek Native Send Sheet (Triggered by + in Library)
+
+    private var sendSheet: some View {
+        NavigationStack {
+            ScrollView {
+                HeroSendBarView(vm: vm) {
+                    vm.showSendSheet = false
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(EInk.groupedBackground)
+            .navigationTitle("Send to Kindle")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        vm.showSendSheet = false
+                    }
+                }
+            }
+        }
+        .tint(.primary)
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    // MARK: - Bulk Delete Bar
+
+    private var bulkDeleteBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                let visibleIDs = Set(vm.filteredArchiveItems.map(\.id))
+                withAnimation(.snappy(duration: 0.18)) {
+                    if selectedLibraryIDs == visibleIDs {
+                        selectedLibraryIDs.removeAll()
+                    } else {
+                        selectedLibraryIDs = visibleIDs
+                    }
+                }
+            } label: {
+                let allSelected = !vm.filteredArchiveItems.isEmpty
+                    && selectedLibraryIDs.count == vm.filteredArchiveItems.count
+                Text(allSelected ? "Deselect All" : "Select All")
+                    .font(.subheadline.weight(.medium))
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button(role: .destructive) {
+                let ids = selectedLibraryIDs
+                isBulkDeleting = true
+                Task {
+                    await vm.deleteItems(ids: ids)
+                    selectedLibraryIDs.removeAll()
+                    isBulkDeleting = false
+                    withAnimation(.snappy(duration: 0.2)) {
+                        isEditingLibrary = false
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if isBulkDeleting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "trash")
+                    }
+                    Text(selectedLibraryIDs.isEmpty ? "Delete" : "Delete (\(selectedLibraryIDs.count))")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundStyle(selectedLibraryIDs.isEmpty ? Color.secondary : Color.white)
+                .background(
+                    Capsule().fill(selectedLibraryIDs.isEmpty ? EInk.controlFill : Color.red)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(selectedLibraryIDs.isEmpty || isBulkDeleting)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial)
+    }
+
+    // MARK: - Profile Tab
 
     private var profileTab: some View {
         NavigationStack {

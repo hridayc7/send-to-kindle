@@ -542,16 +542,47 @@ final class KindleAPIClient: Sendable {
     }
 }
 
-/// Simple thread-safe cover JPEG cache keyed by archive item ID.
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+/// Thread-safe cover cache storing both raw JPEG data and pre-decoded PlatformImage
+/// so SwiftUI grids render covers synchronously on frame 0 with zero main-thread decode hitching.
 final class CoverMemoryCache: @unchecked Sendable {
     static let shared = CoverMemoryCache()
-    private let cache = NSCache<NSString, NSData>()
+    private let dataCache = NSCache<NSString, NSData>()
+    #if canImport(UIKit)
+    private let imageCache = NSCache<NSString, UIImage>()
+    #elseif canImport(AppKit)
+    private let imageCache = NSCache<NSString, NSImage>()
+    #endif
 
     func data(forKey key: String) -> Data? {
-        cache.object(forKey: key as NSString) as Data?
+        dataCache.object(forKey: key as NSString) as Data?
     }
 
+    #if canImport(UIKit)
+    func image(forKey key: String) -> UIImage? {
+        imageCache.object(forKey: key as NSString)
+    }
+    #elseif canImport(AppKit)
+    func image(forKey key: String) -> NSImage? {
+        imageCache.object(forKey: key as NSString)
+    }
+    #endif
+
     func setData(_ data: Data, forKey key: String) {
-        cache.setObject(data as NSData, forKey: key as NSString)
+        dataCache.setObject(data as NSData, forKey: key as NSString)
+        #if canImport(UIKit)
+        if let decoded = UIImage(data: data) {
+            imageCache.setObject(decoded, forKey: key as NSString)
+        }
+        #elseif canImport(AppKit)
+        if let decoded = NSImage(data: data) {
+            imageCache.setObject(decoded, forKey: key as NSString)
+        }
+        #endif
     }
 }

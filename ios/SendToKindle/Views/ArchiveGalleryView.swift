@@ -1,46 +1,66 @@
 import SwiftUI
 
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
 struct ArchiveGalleryView: View {
     @Bindable var vm: PressViewModel
     @Binding var isEditing: Bool
     @Binding var selectedIDs: Set<String>
+    var showCategoryPills: Bool = true
     @State private var quickShareItem: ShareableFileItem?
+    @Namespace private var categoryPillNamespace
 
     private let columns = [
         GridItem(.adaptive(minimum: 155, maximum: 220), spacing: 16, alignment: .top),
     ]
 
     var body: some View {
+        let items = vm.filteredArchiveItems
+        let itemIDs = items.map(\.id)
+
         VStack(alignment: .leading, spacing: 16) {
-            // Native pill category filters
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(ArchiveCategory.allCases) { category in
-                        let active = vm.activeCategory == category
-                        Button {
-                            vm.activeCategory = category
-                        } label: {
-                            Text(category.label)
-                                .font(.subheadline.weight(active ? .semibold : .medium))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .foregroundStyle(active ? EInk.primaryButtonFg : Color.primary)
-                                .background(
-                                    Capsule()
-                                        .fill(active ? EInk.primaryButtonBg : EInk.cardBackground)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(active ? Color.clear : EInk.cardBorder, lineWidth: 1)
-                                )
+            if showCategoryPills {
+                // Smooth sliding category filter pills
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(ArchiveCategory.allCases) { category in
+                            let active = vm.activeCategory == category
+                            Button {
+                                withAnimation(.snappy(duration: 0.26, extraBounce: 0.04)) {
+                                    vm.activeCategory = category
+                                }
+                            } label: {
+                                Text(category.label)
+                                    .font(.subheadline.weight(active ? .semibold : .medium))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .foregroundStyle(active ? EInk.primaryButtonFg : Color.primary)
+                                    .background {
+                                        if active {
+                                            Capsule()
+                                                .fill(EInk.primaryButtonBg)
+                                                .matchedGeometryEffect(id: "activeCategoryPill", in: categoryPillNamespace)
+                                        } else {
+                                            Capsule()
+                                                .fill(EInk.cardBackground)
+                                                .overlay(
+                                                    Capsule()
+                                                        .stroke(EInk.cardBorder, lineWidth: 1)
+                                                )
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
             }
 
-            let items = vm.filteredArchiveItems
             if vm.isLoadingArchive && vm.archiveItems.isEmpty {
                 VStack(spacing: 12) {
                     ProgressView().tint(.primary)
@@ -50,6 +70,7 @@ struct ArchiveGalleryView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 64)
+                .transition(.opacity)
             } else if items.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: vm.archiveItems.isEmpty ? "books.vertical" : "magnifyingglass")
@@ -62,8 +83,8 @@ struct ArchiveGalleryView: View {
 
                     Text(
                         vm.archiveItems.isEmpty
-                            ? "Share any link from Safari or X, or tap Send below to create your first Kindle book."
-                            : "Try clearing your search or switching to All."
+                            ? "Share any link from Safari or X, or tap + above to create your first Kindle book."
+                            : "Try a different keyword or switch back to All."
                     )
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -72,7 +93,7 @@ struct ArchiveGalleryView: View {
 
                     if vm.archiveItems.isEmpty {
                         Button {
-                            vm.selectedTab = .send
+                            vm.showSendSheet = true
                         } label: {
                             Label("Send First Article", systemImage: "paperplane.fill")
                                 .font(.subheadline.weight(.semibold))
@@ -89,6 +110,7 @@ struct ArchiveGalleryView: View {
                 .padding(.vertical, 48)
                 .padding(.horizontal, 20)
                 .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
             } else {
                 LazyVGrid(columns: columns, spacing: 20) {
                     ForEach(items) { item in
@@ -108,6 +130,7 @@ struct ArchiveGalleryView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
                         .contextMenu {
                             if item.hasEpub {
                                 Button {
@@ -141,6 +164,7 @@ struct ArchiveGalleryView: View {
                 }
             }
         }
+        .animation(.snappy(duration: 0.28, extraBounce: 0.04), value: itemIDs)
         #if canImport(UIKit)
         .sheet(item: $quickShareItem) { file in
             ActivityShareSheet(fileURL: file.url)
@@ -150,10 +174,12 @@ struct ArchiveGalleryView: View {
     }
 
     private func toggleSelection(_ id: String) {
-        if selectedIDs.contains(id) {
-            selectedIDs.remove(id)
-        } else {
-            selectedIDs.insert(id)
+        withAnimation(.snappy(duration: 0.16)) {
+            if selectedIDs.contains(id) {
+                selectedIDs.remove(id)
+            } else {
+                selectedIDs.insert(id)
+            }
         }
     }
 }
@@ -190,8 +216,8 @@ struct BookCoverCardView: View {
                         .transition(.scale.combined(with: .opacity))
                 }
             }
-            .animation(.easeOut(duration: 0.15), value: isEditing)
-            .animation(.easeOut(duration: 0.12), value: isSelected)
+            .animation(.snappy(duration: 0.18), value: isEditing)
+            .animation(.snappy(duration: 0.14), value: isSelected)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
@@ -215,21 +241,40 @@ struct BookCoverCardView: View {
 struct ArchivedCoverImageView: View {
     let item: ArchiveItem
     let vm: PressViewModel
-    @State private var coverData: Data?
+    @State private var loadedImage: PlatformImage?
+
+    private var resolvedImage: PlatformImage? {
+        loadedImage ?? CoverMemoryCache.shared.image(forKey: item.id)
+    }
 
     var body: some View {
         ZStack {
-            if let coverData, let img = Image(jpegOrPNGData: coverData) {
-                img
+            if let img = resolvedImage {
+                #if canImport(UIKit)
+                Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
+                #elseif canImport(AppKit)
+                Image(nsImage: img)
+                    .resizable()
+                    .scaledToFill()
+                #endif
             } else {
                 fallbackTypographyCover
             }
         }
         .task(id: item.id) {
             guard item.hasCover else { return }
-            coverData = await vm.loadCoverData(for: item)
+            if let cached = CoverMemoryCache.shared.image(forKey: item.id) {
+                if loadedImage == nil { loadedImage = cached }
+                return
+            }
+            _ = await vm.loadCoverData(for: item)
+            if let decoded = CoverMemoryCache.shared.image(forKey: item.id) {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    loadedImage = decoded
+                }
+            }
         }
     }
 
