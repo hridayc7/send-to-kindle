@@ -539,7 +539,7 @@ async def landing_page(settings: Settings = Depends(get_settings)) -> HTMLRespon
     """Serve the SimpleInk marketing landing page with waitlist & demo video slot."""
     store = get_archive_store(settings)
     waitlist_count = await store.count_waitlist_entries()
-    contact = settings.effective_sender_email or "hello@simpleink.app"
+    contact = settings.effective_reply_to_email
     return HTMLResponse(
         content=render_landing_html(
             contact_email=contact,
@@ -569,21 +569,21 @@ async def web_app_index() -> Response:
 @app.get("/privacy", include_in_schema=False)
 async def privacy_policy_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
     """Public Privacy Policy page (required for App Store Connect)."""
-    contact = settings.effective_sender_email or "hello@simpleink.app"
+    contact = settings.effective_reply_to_email
     return HTMLResponse(content=render_privacy_html(contact))
 
 
 @app.get("/support", include_in_schema=False)
 async def support_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
     """Public Support & Kindle Setup page (required for App Store Connect)."""
-    contact = settings.effective_sender_email or "hello@simpleink.app"
+    contact = settings.effective_reply_to_email
     return HTMLResponse(content=render_support_html(contact))
 
 
 @app.get("/terms", include_in_schema=False)
 async def terms_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
     """Public Terms of Use page."""
-    contact = settings.effective_sender_email or "hello@simpleink.app"
+    contact = settings.effective_reply_to_email
     return HTMLResponse(content=render_terms_html(contact))
 
 
@@ -676,6 +676,7 @@ async def auth_status(
     payload: dict[str, Any] = {
         "authenticated": user is not None,
         "generate_covers": settings.generate_covers,
+        "google_web_client_id": settings.google_web_client_id.strip(),
     }
     if user is not None:
         sender = await _resolve_user_sender(user, settings, persist_if_missing=True)

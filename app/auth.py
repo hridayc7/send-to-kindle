@@ -399,11 +399,11 @@ async def verify_google_identity_token(
     if not token:
         raise AuthError("Missing Google ID token.")
 
-    allowed = [
-        cid.strip()
-        for cid in (settings.google_oauth_client_id or "").split(",")
-        if cid.strip()
+    raw_ids = [
+        *(settings.google_oauth_client_id or "").split(","),
+        *(settings.google_web_client_id or "").split(","),
     ]
+    allowed = list(dict.fromkeys(cid.strip() for cid in raw_ids if cid.strip()))
     if not allowed:
         raise AuthError("Server GOOGLE_OAUTH_CLIENT_ID is not configured.")
 

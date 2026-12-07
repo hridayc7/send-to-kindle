@@ -7,8 +7,10 @@
 
   const state = {
     authenticated: false,
+    googleWebClientId: "",
+    googleBtnRendered: false,
     kindleEmail: "",
-    coverMode: "ai",
+    coverMode: "sketch",
     attachedFile: null,
     attachedPreviewUrl: null,
     sending: false,
@@ -29,9 +31,8 @@
   const kindleTargetLabel = $("kindle-target-label");
   const logoutBtn = $("logout-btn");
 
-  const loginForm = $("login-form");
-  const passphraseInput = $("passphrase-input");
-  const loginSubmit = $("login-submit");
+  const googleSigninContainer = $("google-signin-container");
+  const googleConfigNote = $("google-config-note");
   const loginError = $("login-error");
 
   const sendForm = $("send-form");
@@ -158,13 +159,14 @@
   }
 
   // ------------------------------------------------------------------------
-  // Authentication
+  // Authentication (Sign in with Google — zero passphrase)
   // ------------------------------------------------------------------------
 
   async function checkAuthStatus() {
     try {
       const resp = await fetch("/api/auth/status", { credentials: "same-origin" });
       const data = await resp.json();
+      state.googleWebClientId = (data.google_web_client_id || "").trim();
       if (data.authenticated) {
         enterWorkspace(data.kindle_email || "");
       } else {
@@ -175,13 +177,74 @@
     }
   }
 
+  function renderGoogleSignInButton() {
+    if (!googleSigninContainer) return;
+    const clientId = state.googleWebClientId;
+    if (!clientId) {
+      if (googleConfigNote) googleConfigNote.hidden = false;
+      return;
+    }
+    if (googleConfigNote) googleConfigNote.hidden = true;
+    if (state.googleBtnRendered) return;
+
+    const tryInit = (attempt = 0) => {
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        state.googleBtnRendered = true;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: handleGoogleCredentialResponse,
+        });
+        googleSigninContainer.innerHTML = "";
+        const isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        window.google.accounts.id.renderButton(googleSigninContainer, {
+          theme: isDark ? "filled_black" : "outline",
+          size: "large",
+          shape: "pill",
+          text: "continue_with",
+          width: 280,
+        });
+      } else if (attempt < 25) {
+        setTimeout(() => tryInit(attempt + 1), 150);
+      } else {
+        setError(loginError, "Could not load Google Sign-In. Please refresh and try again.");
+      }
+    };
+    tryInit(0);
+  }
+
+  async function handleGoogleCredentialResponse(response) {
+    setError(loginError, "");
+    const idToken = response && response.credential;
+    if (!idToken) {
+      setError(loginError, "Google Sign-In did not return a credential.");
+      return;
+    }
+    try {
+      const resp = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ id_token: idToken }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        setError(loginError, err.detail || "Google sign-in failed.");
+        return;
+      }
+      const data = await resp.json();
+      const userKindle = (data.user && data.user.kindle_email) || "";
+      enterWorkspace(userKindle);
+    } catch {
+      setError(loginError, "Could not reach the server. Please try again.");
+    }
+  }
+
   function showAuthGate() {
     state.authenticated = false;
     authGate.hidden = false;
     appWorkspace.hidden = true;
     mastheadControls.hidden = true;
-    passphraseInput.value = "";
-    setTimeout(() => passphraseInput.focus(), 40);
+    renderGoogleSignInButton();
   }
 
   function enterWorkspace(kindleEmail) {
@@ -195,39 +258,11 @@
     setTimeout(() => smartInput.focus(), 40);
   }
 
-  loginForm.addEventListener("submit", async (evt) => {
-    evt.preventDefault();
-    setError(loginError, "");
-    const key = passphraseInput.value.trim();
-    if (!key) return;
-
-    loginSubmit.disabled = true;
-    loginSubmit.textContent = "Unlocking…";
-    try {
-      const resp = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ api_key: key }),
-      });
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        setError(loginError, err.detail || "Incorrect passphrase.");
-        passphraseInput.select();
-        return;
-      }
-      const data = await resp.json();
-      enterWorkspace(data.kindle_email || "");
-    } catch {
-      setError(loginError, "Could not reach the server. Please try again.");
-    } finally {
-      loginSubmit.disabled = false;
-      loginSubmit.textContent = "Unlock";
-    }
-  });
-
   logoutBtn.addEventListener("click", async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      window.google.accounts.id.disableAutoSelect();
+    }
     state.archiveItems = [];
     liveStage.hidden = true;
     showAuthGate();

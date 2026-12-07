@@ -185,7 +185,11 @@ class Settings(BaseSettings):
     )
     google_oauth_client_id: str = Field(
         default="581792670014-5vl81526jv24o4mf0jncn5kvsdu5dmi3.apps.googleusercontent.com",
-        description="Allowed Google OAuth iOS Client ID for Google Sign-In ID tokens.",
+        description="Allowed Google OAuth Client ID(s) (comma-separated) for Google Sign-In ID tokens.",
+    )
+    google_web_client_id: str = Field(
+        default="",
+        description="Google OAuth Web Application Client ID used for browser /app Sign in with Google and Android Credential Manager.",
     )
     jwt_secret: str = Field(
         default="",

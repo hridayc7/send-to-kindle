@@ -22,7 +22,7 @@ enum KeychainStore {
     private static let apiKeyAccount = "api_key"
     private static let serverURLDefaultsKey = "stk_server_base_url"
 
-    static let defaultServerURL = "https://send-to-kindle-581792670014.us-west1.run.app"
+    static let defaultServerURL = "https://simpleink.app"
     static let googleOAuthClientID = "581792670014-5vl81526jv24o4mf0jncn5kvsdu5dmi3.apps.googleusercontent.com"
     static let googleReversedClientID = "com.googleusercontent.apps.581792670014-5vl81526jv24o4mf0jncn5kvsdu5dmi3"
 

@@ -20,8 +20,6 @@ final class ShareExtensionModel {
     // Shared Keychain auth (inherits Apple/Google session from SimpleInk app)
     var serverBaseURL: String = KeychainStore.serverBaseURL
     var credential: AuthCredential? = KeychainStore.loadCredential()
-    var passphraseInput: String = ""
-    var isUnlocking: Bool = false
     var authError: String?
 
     var isUnlocked: Bool { credential != nil }
@@ -103,29 +101,6 @@ final class ShareExtensionModel {
         }
 
         payload = .empty
-    }
-
-    func unlock() async {
-        let trimmed = passphraseInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        authError = nil
-        isUnlocking = true
-        defer { isUnlocking = false }
-
-        let cred = AuthCredential.apiKey(trimmed)
-        do {
-            _ = try await client.verifyAuth(baseURL: serverBaseURL, credential: cred)
-            KeychainStore.saveAPIKey(trimmed)
-            credential = cred
-            passphraseInput = ""
-            if case .empty = payload {
-                // nothing to auto-send
-            } else {
-                await send()
-            }
-        } catch {
-            authError = error.localizedDescription
-        }
     }
 
     func send() async {
@@ -419,23 +394,6 @@ struct ShareExtensionView: View {
             Text("Open the SimpleInk app once to sign in with Apple or Google — sharing will start automatically next time.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                SecureField("Or enter passphrase…", text: $model.passphraseInput)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await model.unlock() } }
-
-                Button(model.isUnlocking ? "…" : "Unlock") {
-                    Task { await model.unlock() }
-                }
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .foregroundStyle(EInk.primaryButtonFg)
-                .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .buttonStyle(.plain)
-                .disabled(model.isUnlocking || model.passphraseInput.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
 
             if let err = model.authError {
                 Text(err)

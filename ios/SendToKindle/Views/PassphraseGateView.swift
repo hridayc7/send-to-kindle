@@ -4,8 +4,6 @@ import SwiftUI
 struct PassphraseGateView: View {
     @Bindable var vm: PressViewModel
     @Environment(\.colorScheme) private var colorScheme
-    @State private var passphrase: String = ""
-    @State private var showPassphraseOption: Bool = false
     @State private var legalSheetURL: IdentifiableURL?
 
     var body: some View {
@@ -74,32 +72,6 @@ struct PassphraseGateView: View {
                         .padding(12)
                         .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-
-                // 3. Discreet owner / reviewer passphrase fallback
-                DisclosureGroup("Passphrase Sign-In", isExpanded: $showPassphraseOption) {
-                    HStack(spacing: 8) {
-                        SecureField("Enter passphrase…", text: $passphrase)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit {
-                                Task { await vm.unlockWithPassphrase(passphrase) }
-                            }
-
-                        Button("Unlock") {
-                            Task { await vm.unlockWithPassphrase(passphrase) }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .foregroundStyle(EInk.primaryButtonFg)
-                        .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .buttonStyle(.plain)
-                        .disabled(vm.isSigningIn || passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    .padding(.top, 8)
-                }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.top, 6)
             }
             .padding(20)
             .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
