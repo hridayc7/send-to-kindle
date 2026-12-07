@@ -15,9 +15,9 @@ def render_landing_html(
     safe_tf = html.escape(testflight_url.strip())
     spots_left = max(0, 100 - waitlist_count)
     tf_button_html = (
-        f'<a class="btn-secondary" href="{safe_tf}" target="_blank" rel="noopener">Join TestFlight Beta ↗</a>'
+        f'<a class="btn-secondary" href="{safe_tf}" target="_blank" rel="noopener">Join TestFlight Beta <span aria-hidden="true">↗</span></a>'
         if safe_tf
-        else '<a class="btn-secondary" href="/app">Open Web App ↗</a>'
+        else '<a class="btn-secondary" href="/app">Open Web App <span aria-hidden="true">↗</span></a>'
     )
 
     return f"""<!DOCTYPE html>
@@ -25,29 +25,71 @@ def render_landing_html(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <title>SimpleInk — Turn Articles &amp; X Posts into Kindle Books</title>
-  <meta name="description" content="Send any web article, X post, note, or screenshot to your Kindle with clean editorial typography and custom monochrome E-Ink covers." />
+  <meta name="description" content="Send any web article, X post, note, or screenshot to your Kindle with clean typography and custom monochrome covers." />
   <link rel="icon" type="image/png" href="/static/simpleink-icon.png" />
   <style>
     :root {{
-      --paper: #faf8f4;
-      --card: #ffffff;
-      --ink: #141413;
-      --ink-mid: #4a4a47;
-      --ink-muted: #787872;
-      --rule: #e4e1d8;
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --surface-elevated: rgba(255, 255, 255, 0.78);
+      --fill: #f2f2f7;
+      --fill-hover: #e8e8ed;
+      --label: #1d1d1f;
+      --secondary: #6e6e73;
+      --tertiary: #8e8e93;
+      --hairline: rgba(0, 0, 0, 0.08);
+      --hairline-strong: rgba(0, 0, 0, 0.14);
+      --primary-bg: #111111;
+      --primary-fg: #ffffff;
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.04);
+      --shadow-md: 0 12px 36px rgba(0, 0, 0, 0.07);
+      --accent-green: #30d158;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }}
+    @media (prefers-color-scheme: dark) {{
+      :root {{
+        --bg: #000000;
+        --surface: #1c1c1e;
+        --surface-elevated: rgba(28, 28, 30, 0.78);
+        --fill: #2c2c2e;
+        --fill-hover: #3a3a3c;
+        --label: #f5f5f7;
+        --secondary: #98989d;
+        --tertiary: #636366;
+        --hairline: rgba(255, 255, 255, 0.10);
+        --hairline-strong: rgba(255, 255, 255, 0.18);
+        --primary-bg: #ffffff;
+        --primary-fg: #000000;
+        --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.35);
+        --shadow-md: 0 16px 44px rgba(0, 0, 0, 0.55);
+      }}
     }}
     * {{ box-sizing: border-box; }}
+    html {{ scroll-behavior: smooth; }}
     body {{
       margin: 0;
-      background: var(--paper);
-      color: var(--ink);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      line-height: 1.6;
+      background: var(--bg);
+      color: var(--label);
+      font-family: var(--font-sans);
+      line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }}
+
+    /* Frosted iOS-style sticky navigation bar */
+    .nav-shell {{
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface-elevated);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--hairline);
     }}
     .wrap {{
-      max-width: 960px;
+      max-width: 980px;
       margin: 0 auto;
       padding: 0 24px;
     }}
@@ -55,78 +97,95 @@ def render_landing_html(
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 22px 0;
-      border-bottom: 1px solid var(--rule);
+      height: 62px;
     }}
     .brand {{
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       text-decoration: none;
-      color: var(--ink);
+      color: var(--label);
     }}
     .brand img {{
-      width: 38px;
-      height: 38px;
+      width: 34px;
+      height: 34px;
       border-radius: 9px;
-      border: 1px solid var(--rule);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
     }}
     .brand span {{
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 21px;
+      font-size: 18px;
       font-weight: 700;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.025em;
     }}
     .nav-links {{
       display: flex;
       align-items: center;
       gap: 22px;
       font-size: 14px;
+      font-weight: 500;
     }}
     .nav-links a {{
-      color: var(--ink-mid);
+      color: var(--secondary);
       text-decoration: none;
+      transition: color 0.15s ease;
     }}
-    .nav-links a:hover {{ color: var(--ink); }}
+    .nav-links a:hover {{ color: var(--label); }}
 
+    /* Hero */
     .hero {{
-      padding: 68px 0 52px;
+      padding: 76px 0 48px;
       text-align: center;
       max-width: 720px;
       margin: 0 auto;
     }}
     .pill {{
-      display: inline-block;
-      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
       font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      padding: 6px 12px;
-      border: 1px solid var(--ink);
-      background: var(--card);
-      margin-bottom: 22px;
+      letter-spacing: -0.01em;
+      color: var(--secondary);
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 24px;
+    }}
+    .pill-dot {{
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.22);
     }}
     h1 {{
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: clamp(36px, 6vw, 56px);
-      line-height: 1.08;
-      letter-spacing: -0.02em;
+      font-size: clamp(38px, 6.2vw, 58px);
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.035em;
       margin: 0 0 18px;
+      color: var(--label);
     }}
     .lead {{
-      font-size: 18px;
-      color: var(--ink-mid);
-      margin: 0 auto 30px;
-      max-width: 580px;
+      font-size: clamp(17px, 2.2vw, 19px);
+      line-height: 1.5;
+      letter-spacing: -0.01em;
+      color: var(--secondary);
+      margin: 0 auto 34px;
+      max-width: 560px;
     }}
 
+    /* iOS Grouped Waitlist Card */
     .waitlist-card {{
-      background: var(--card);
-      border: 1.5px solid var(--ink);
-      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 22px;
+      padding: 18px;
       max-width: 540px;
       margin: 0 auto 18px;
-      box-shadow: 5px 5px 0 var(--ink);
+      box-shadow: var(--shadow-md);
       text-align: left;
     }}
     .waitlist-form {{
@@ -137,65 +196,101 @@ def render_landing_html(
     .waitlist-form input {{
       flex: 1;
       min-width: 210px;
-      padding: 13px 14px;
+      height: 48px;
+      padding: 0 16px;
+      font-family: var(--font-sans);
       font-size: 15px;
-      border: 1.5px solid var(--ink);
-      background: var(--paper);
-      color: var(--ink);
+      border-radius: 13px;
+      border: 1px solid var(--hairline);
+      background: var(--fill);
+      color: var(--label);
       outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }}
+    .waitlist-form input::placeholder {{ color: var(--tertiary); }}
+    .waitlist-form input:focus {{
+      border-color: var(--hairline-strong);
+      background: var(--surface);
+      box-shadow: 0 0 0 3px var(--hairline);
     }}
     .btn-primary {{
-      padding: 13px 22px;
+      height: 48px;
+      padding: 0 22px;
+      font-family: var(--font-sans);
       font-size: 15px;
       font-weight: 600;
-      background: var(--ink);
-      color: #ffffff;
-      border: 1.5px solid var(--ink);
+      letter-spacing: -0.01em;
+      background: var(--primary-bg);
+      color: var(--primary-fg);
+      border: none;
+      border-radius: 13px;
       cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease;
     }}
-    .btn-primary:hover {{ opacity: 0.9; }}
+    .btn-primary:hover {{ opacity: 0.88; }}
+    .btn-primary:active {{ transform: scale(0.98); }}
+    .btn-primary:disabled {{ opacity: 0.55; cursor: default; }}
+
     .btn-secondary {{
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       padding: 10px 18px;
       font-size: 14px;
       font-weight: 600;
-      color: var(--ink);
-      background: var(--card);
-      border: 1px solid var(--ink);
+      letter-spacing: -0.01em;
+      color: var(--label);
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 999px;
       text-decoration: none;
+      box-shadow: var(--shadow-sm);
       margin-top: 8px;
+      transition: background 0.15s ease, transform 0.12s ease;
     }}
+    .btn-secondary:hover {{ background: var(--fill); }}
+
     .waitlist-meta {{
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-top: 10px;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      padding: 0 2px;
       font-size: 12.5px;
-      color: var(--ink-muted);
+      color: var(--tertiary);
+      font-variant-numeric: tabular-nums;
     }}
     #waitlist-status {{
-      margin-top: 10px;
-      font-size: 14px;
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--fill);
+      font-size: 13.5px;
       font-weight: 600;
-      color: var(--ink);
+      color: var(--label);
       display: none;
     }}
 
+    /* Demo Video Showcase */
     .video-section {{
-      padding: 20px 0 64px;
+      padding: 16px 0 56px;
     }}
     .video-frame {{
-      background: var(--card);
-      border: 1.5px solid var(--ink);
-      padding: 18px;
-      box-shadow: 6px 6px 0 var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 26px;
+      padding: 12px;
+      box-shadow: var(--shadow-md);
     }}
     .video-slot {{
       position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
-      background: #141413;
-      color: #faf8f4;
+      border-radius: 16px;
+      background: linear-gradient(145deg, #1c1c1e 0%, #0c0c0d 100%);
+      color: #f5f5f7;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -211,97 +306,129 @@ def render_landing_html(
     .video-placeholder {{
       text-align: center;
       padding: 28px;
-      max-width: 520px;
+      max-width: 500px;
     }}
     .play-ring {{
-      width: 68px;
-      height: 68px;
+      width: 64px;
+      height: 64px;
       border-radius: 50%;
-      border: 2px solid #faf8f4;
+      background: rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 24px;
-      margin-bottom: 16px;
+      margin-bottom: 18px;
+      color: #ffffff;
     }}
     .video-placeholder h3 {{
-      font-family: Georgia, serif;
-      font-size: 24px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
       margin: 0 0 8px;
     }}
     .video-placeholder p {{
-      color: #c8c5bc;
-      font-size: 14.5px;
+      color: rgba(245, 245, 247, 0.72);
+      font-size: 15px;
+      line-height: 1.5;
       margin: 0;
     }}
 
+    /* Feature Cards Grid */
     .grid-3 {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 20px;
-      padding: 16px 0 64px;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      padding: 4px 0 72px;
     }}
     .feature {{
-      background: var(--card);
-      border: 1px solid var(--rule);
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 22px;
       padding: 24px;
+      box-shadow: var(--shadow-sm);
     }}
-    .feature .num {{
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      color: var(--ink-muted);
-      letter-spacing: 0.12em;
+    .feature-icon {{
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--fill);
+      color: var(--label);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
     }}
     .feature h3 {{
-      font-family: Georgia, serif;
-      font-size: 20px;
-      margin: 8px 0 8px;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      margin: 0 0 8px;
+      color: var(--label);
     }}
     .feature p {{
       font-size: 14.5px;
-      color: var(--ink-mid);
+      line-height: 1.55;
+      color: var(--secondary);
       margin: 0;
     }}
 
+    /* Footer */
     footer {{
-      border-top: 1px solid var(--rule);
-      padding: 28px 0 52px;
+      border-top: 1px solid var(--hairline);
+      padding: 28px 0 48px;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
+      align-items: center;
       gap: 16px;
       font-size: 13.5px;
-      color: var(--ink-muted);
+      color: var(--tertiary);
     }}
     footer a {{
-      color: var(--ink-mid);
+      color: var(--secondary);
       text-decoration: none;
     }}
-    footer a:hover {{ text-decoration: underline; }}
+    footer a:hover {{ color: var(--label); }}
+
+    @media (max-width: 600px) {{
+      .nav-links {{ gap: 14px; font-size: 13.5px; }}
+      .hero {{ padding: 48px 0 36px; }}
+      .waitlist-form {{ flex-direction: column; }}
+      .btn-primary {{ width: 100%; }}
+    }}
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <nav class="topbar">
-      <a class="brand" href="/">
-        <img src="/static/simpleink-icon.png" alt="SimpleInk" />
-        <span>SimpleInk</span>
-      </a>
-      <div class="nav-links">
-        <a href="#how-it-works">How it works</a>
-        <a href="/support">Support</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/app">Web Press</a>
-      </div>
-    </nav>
+  <div class="nav-shell">
+    <div class="wrap">
+      <nav class="topbar">
+        <a class="brand" href="/">
+          <img src="/static/simpleink-icon.png" alt="SimpleInk" />
+          <span>SimpleInk</span>
+        </a>
+        <div class="nav-links">
+          <a href="#how-it-works">How it works</a>
+          <a href="/support">Support</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/app">Web App</a>
+        </div>
+      </nav>
+    </div>
+  </div>
 
+  <div class="wrap">
     <section class="hero">
-      <div class="pill">Developer Beta · First 100 Spots</div>
-      <h1>Your internet reading, typeset for E-Ink.</h1>
+      <div class="pill">
+        <span class="pill-dot" aria-hidden="true"></span>
+        <span>Developer Beta · First 100 Spots</span>
+      </div>
+      <h1>Your internet reading, made for Kindle.</h1>
       <p class="lead">
-        Share any web article, X post, essay, or screenshot from your iPhone.
-        SimpleInk formats it into a distraction-free Kindle EPUB with a custom
-        monochrome cover — and delivers it straight to your Kindle.
+        Share any web article, X post, essay, or screenshot right from your iPhone.
+        SimpleInk formats it into a clean EPUB with a custom monochrome cover —
+        and delivers it straight to your Kindle.
       </p>
 
       <div class="waitlist-card">
@@ -326,11 +453,15 @@ def render_landing_html(
             <source src="/static/demo.mp4" type="video/mp4" />
           </video>
           <div class="video-placeholder" id="video-placeholder">
-            <div class="play-ring">▶</div>
+            <div class="play-ring" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.02-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/>
+              </svg>
+            </div>
             <h3>See SimpleInk in 20 seconds</h3>
             <p>
-              Tap Share in Safari or X → close immediately while SimpleInk typesets &amp; draws a
-              3:4 monochrome cover → get a notification the second it arrives on your Kindle.
+              Tap Share in Safari or X, close immediately while SimpleInk typesets and draws a
+              3:4 monochrome cover, and get a notification when it lands on your Kindle.
             </p>
           </div>
         </div>
@@ -339,19 +470,35 @@ def render_landing_html(
 
     <section class="grid-3">
       <div class="feature">
-        <div class="num">01 · ONE-TAP SHARE</div>
-        <h3>Fire-and-forget from iOS</h3>
-        <p>Share directly from Safari, X, or Substack. Close the sheet right away — our cloud queue finishes pressing and sends you a push notification when it’s ready.</p>
+        <div class="feature-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/>
+            <line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </div>
+        <h3>One-tap iOS Share Sheet</h3>
+        <p>Share directly from Safari, X, or Substack. Close the sheet immediately — SimpleInk finishes in the cloud and notifies you the second your book is ready.</p>
       </div>
       <div class="feature">
-        <div class="num">02 · 3 E-INK COVER STYLES</div>
-        <h3>Art that belongs on a Kindle</h3>
-        <p>Choose Editorial Fine-Liner, Vintage Woodcut Press, or Swiss Typography. Articles with hero images automatically inspire custom monochrome cover art.</p>
+        <div class="feature-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+        </div>
+        <h3>Custom E-Ink book covers</h3>
+        <p>Pick your default from Editorial Fine-Liner, Woodcut Press, or Swiss Editorial. Articles with hero artwork inspire clean 3:4 monochrome covers built for Kindle.</p>
       </div>
       <div class="feature">
-        <div class="num">03 · PERSONAL SENDER</div>
+        <div class="feature-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="3"/>
+            <path d="m22 7-10 6L2 7"/>
+          </svg>
+        </div>
         <h3>Private Kindle delivery &amp; .epub</h3>
-        <p>Every reader gets their own dedicated sender address for Amazon’s Approved List — or skip email setup completely and export DRM-free .epub files to any e-reader.</p>
+        <p>Every reader gets a pseudonymous sender address for Amazon’s Approved List — or skip email setup and export DRM-free .epub files to Apple Books, Kobo, or Files.</p>
       </div>
     </section>
 
@@ -428,118 +575,218 @@ def _render_shell(*, title: str, eyebrow: str, heading: str, body_html: str, con
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <title>{safe_title} — SimpleInk</title>
   <link rel="icon" type="image/png" href="/static/simpleink-icon.png" />
   <style>
     :root {{
-      --paper: #faf8f4;
-      --paper-subtle: #ffffff;
-      --ink: #141413;
-      --ink-mid: #444444;
-      --ink-muted: #767676;
-      --rule: #dfdfda;
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --surface-elevated: rgba(255, 255, 255, 0.78);
+      --fill: #f2f2f7;
+      --label: #1d1d1f;
+      --secondary: #6e6e73;
+      --tertiary: #8e8e93;
+      --hairline: rgba(0, 0, 0, 0.08);
+      --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.04);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }}
+    @media (prefers-color-scheme: dark) {{
+      :root {{
+        --bg: #000000;
+        --surface: #1c1c1e;
+        --surface-elevated: rgba(28, 28, 30, 0.78);
+        --fill: #2c2c2e;
+        --label: #f5f5f7;
+        --secondary: #98989d;
+        --tertiary: #636366;
+        --hairline: rgba(255, 255, 255, 0.10);
+        --shadow-sm: 0 4px 18px rgba(0, 0, 0, 0.4);
+      }}
     }}
     * {{ box-sizing: border-box; }}
     body {{
       margin: 0;
-      padding: 40px 20px 80px;
-      background: var(--paper);
-      color: var(--ink);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      line-height: 1.65;
+      padding: 0 0 72px;
+      background: var(--bg);
+      color: var(--label);
+      font-family: var(--font-sans);
+      line-height: 1.6;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }}
-    main {{
-      max-width: 720px;
+    .nav-shell {{
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface-elevated);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--hairline);
+    }}
+    .nav-inner {{
+      max-width: 780px;
       margin: 0 auto;
+      padding: 0 24px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }}
+    .brand {{
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--label);
+    }}
+    .brand img {{
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }}
+    .brand span {{
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }}
+    .nav-links {{
+      display: flex;
+      gap: 18px;
+      font-size: 14px;
+      font-weight: 500;
+    }}
+    .nav-links a {{
+      color: var(--secondary);
+      text-decoration: none;
+    }}
+    .nav-links a:hover {{ color: var(--label); }}
+
+    main {{
+      max-width: 780px;
+      margin: 32px auto 0;
+      padding: 0 20px;
+    }}
+    .doc-card {{
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 22px;
+      padding: 36px 32px;
+      box-shadow: var(--shadow-sm);
     }}
     header {{
-      border-bottom: 1.5px solid var(--ink);
+      border-bottom: 1px solid var(--hairline);
       padding-bottom: 20px;
-      margin-bottom: 32px;
+      margin-bottom: 26px;
     }}
     .eyebrow {{
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.14em;
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: var(--ink-muted);
+      color: var(--tertiary);
       margin: 0 0 8px;
     }}
     h1 {{
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 34px;
-      line-height: 1.15;
-      margin: 0 0 10px;
-      letter-spacing: -0.01em;
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.12;
+      margin: 0 0 8px;
+      letter-spacing: -0.03em;
     }}
     .updated {{
-      font-size: 13px;
-      color: var(--ink-muted);
+      font-size: 13.5px;
+      color: var(--tertiary);
       margin: 0;
     }}
     h2 {{
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 21px;
-      margin: 32px 0 10px;
-      padding-top: 18px;
-      border-top: 1px solid var(--rule);
+      font-size: 19px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      margin: 28px 0 10px;
+      padding-top: 20px;
+      border-top: 1px solid var(--hairline);
+      color: var(--label);
     }}
     h2:first-of-type {{
       border-top: none;
       padding-top: 0;
-      margin-top: 0;
+      margin-top: 16px;
     }}
     p, li {{
-      font-size: 15.5px;
-      color: var(--ink-mid);
+      font-size: 15px;
+      color: var(--secondary);
     }}
-    ul, ol {{
-      padding-left: 22px;
-    }}
+    strong {{ color: var(--label); }}
+    ul, ol {{ padding-left: 20px; }}
     li {{ margin-bottom: 8px; }}
     code {{
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 13.5px;
-      background: var(--paper-subtle);
-      border: 1px solid var(--rule);
-      padding: 2px 6px;
-      color: var(--ink);
+      font-size: 13px;
+      background: var(--fill);
+      border-radius: 6px;
+      padding: 2px 7px;
+      color: var(--label);
     }}
     .callout {{
-      background: var(--paper-subtle);
-      border: 1.5px solid var(--ink);
+      background: var(--fill);
+      border: 1px solid var(--hairline);
+      border-radius: 14px;
       padding: 16px 18px;
-      margin: 20px 0;
+      margin: 18px 0;
     }}
-    .callout strong {{ color: var(--ink); }}
-    a {{
-      color: var(--ink);
+    .callout strong {{ color: var(--label); }}
+    .doc-card a {{
+      color: var(--label);
       text-decoration: underline;
       text-underline-offset: 3px;
     }}
     footer {{
-      margin-top: 48px;
-      padding-top: 20px;
-      border-top: 1px solid var(--rule);
+      margin-top: 28px;
+      padding: 0 8px;
       display: flex;
       flex-wrap: wrap;
       gap: 16px;
       justify-content: space-between;
       font-size: 13px;
-      color: var(--ink-muted);
+      color: var(--tertiary);
     }}
-    nav {{ display: flex; gap: 16px; }}
+    footer a {{
+      color: var(--secondary);
+      text-decoration: none;
+    }}
+    footer a:hover {{ color: var(--label); }}
+    footer nav {{ display: flex; gap: 16px; }}
+
+    @media (max-width: 600px) {{
+      .doc-card {{ padding: 24px 20px; border-radius: 18px; }}
+    }}
   </style>
 </head>
 <body>
+  <div class="nav-shell">
+    <div class="nav-inner">
+      <a class="brand" href="/">
+        <img src="/static/simpleink-icon.png" alt="SimpleInk" />
+        <span>SimpleInk</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/support">Support</a>
+      </nav>
+    </div>
+  </div>
   <main>
-    <header>
-      <p class="eyebrow">{safe_eyebrow}</p>
-      <h1>{safe_heading}</h1>
-      <p class="updated">SimpleInk · simpleink.app</p>
-    </header>
-    {body_html}
+    <article class="doc-card">
+      <header>
+        <p class="eyebrow">{safe_eyebrow}</p>
+        <h1>{safe_heading}</h1>
+        <p class="updated">SimpleInk · simpleink.app</p>
+      </header>
+      {body_html}
+    </article>
     <footer>
       <span>Contact: <a href="mailto:{safe_email}">{safe_email}</a></span>
       <nav>
