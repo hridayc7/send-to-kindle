@@ -3,30 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Send to Kindle — Personal Reading Press</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,400&display=swap"
-    rel="stylesheet"
-  />
+  <meta name="color-scheme" content="light dark" />
+  <title>SimpleInk — Web App</title>
+  <link rel="icon" type="image/png" href="/static/simpleink-icon.png" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div class="page-shell">
-    <!-- Editorial Masthead -->
+    <!-- Top Header -->
     <header class="masthead">
       <div class="masthead-left">
-        <div class="masthead-mark" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="3" y="2.5" width="16.5" height="22" rx="1" stroke="#111111" stroke-width="1.6"/>
-            <path d="M7 8.5H15.5M7 12H13.5" stroke="#111111" stroke-width="1.4" stroke-linecap="round"/>
-            <path d="M16.5 20.5L24.5 12.5L26 14L18 22L15.2 22.8L16.5 20.5Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.4" stroke-linejoin="round"/>
-          </svg>
-        </div>
+        <a href="/" class="masthead-mark" aria-label="SimpleInk Home">
+          <img src="/static/simpleink-icon.png" alt="SimpleInk" width="38" height="38" style="border-radius:10px;display:block;" />
+        </a>
         <div>
-          <p class="eyebrow">PERSONAL READING PRESS</p>
-          <h1 class="brand-title">Send to Kindle</h1>
+          <p class="eyebrow">WEB APP</p>
+          <h1 class="brand-title">SimpleInk</h1>
         </div>
       </div>
 
@@ -48,8 +40,8 @@
             <path d="M20 27C26 25 32 25.5 37 27.5M20 34C26 32 32 32.5 37 34.5M51 27.5C56 25.5 62 25 68 27M51 34.5C56 32.5 62 32 68 34" stroke="#111111" stroke-width="1.3" stroke-linecap="round"/>
           </svg>
         </div>
-        <p class="eyebrow">PRIVATE EDITION</p>
-        <h2 class="auth-heading">Unlock Your Reading Press</h2>
+        <p class="eyebrow">SIMPLEINK WEB</p>
+        <h2 class="auth-heading">Unlock Your Library</h2>
         <p class="auth-sub">Enter your passphrase once to send articles and browse your Kindle shelf on this device.</p>
 
         <form id="login-form" class="auth-form" autocomplete="off">
@@ -109,9 +101,11 @@
           <div class="send-subbar">
             <div class="cover-selector" role="radiogroup" aria-label="Cover style">
               <span class="sub-label">COVER</span>
-              <button type="button" class="mode-link active" data-cover-mode="ai" aria-pressed="true">AI Sketch</button>
+              <button type="button" class="mode-link active" data-cover-mode="sketch" aria-pressed="true">Fine-Liner</button>
               <span class="dot-sep" aria-hidden="true">·</span>
-              <button type="button" class="mode-link" data-cover-mode="minimal" aria-pressed="false">Typography</button>
+              <button type="button" class="mode-link" data-cover-mode="woodcut" aria-pressed="false">Woodcut</button>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <button type="button" class="mode-link" data-cover-mode="minimal" aria-pressed="false">Editorial</button>
               <span class="dot-sep" aria-hidden="true">·</span>
               <button type="button" class="mode-link" data-cover-mode="none" aria-pressed="false">None</button>
             </div>

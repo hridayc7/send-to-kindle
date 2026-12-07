@@ -1,18 +1,38 @@
 /* ==========================================================================
-   SimpleInk — Timeless Black & White E-Ink Print Press UI
+   SimpleInk — Native Standard iOS Web App UI (Light & Dark Mode)
    ========================================================================== */
 
 :root {
-  --paper: #ffffff;
-  --paper-subtle: #f8f8f6;
-  --ink: #111111;
-  --ink-mid: #4a4a4a;
-  --ink-muted: #767676;
-  --rule: #111111;
-  --rule-soft: #dfdfd9;
-  --serif: "Newsreader", Georgia, "Liberation Serif", "Times New Roman", serif;
-  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --paper: #f5f5f7;
+  --paper-subtle: #ffffff;
+  --surface: #ffffff;
+  --fill: #f2f2f7;
+  --ink: #1d1d1f;
+  --ink-mid: #6e6e73;
+  --ink-muted: #8e8e93;
+  --rule: rgba(0, 0, 0, 0.08);
+  --rule-soft: rgba(0, 0, 0, 0.08);
+  --primary-bg: #111111;
+  --primary-fg: #ffffff;
+  --serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #000000;
+    --paper-subtle: #1c1c1e;
+    --surface: #1c1c1e;
+    --fill: #2c2c2e;
+    --ink: #f5f5f7;
+    --ink-mid: #98989d;
+    --ink-muted: #636366;
+    --rule: rgba(255, 255, 255, 0.10);
+    --rule-soft: rgba(255, 255, 255, 0.10);
+    --primary-bg: #ffffff;
+    --primary-fg: #000000;
+  }
 }
 
 *,
@@ -1160,4 +1180,106 @@ body {
   .search-input {
     width: 100%;
   }
+}
+
+
+/* ==========================================================================
+   Native iOS Standard Polish Overrides (Light & Dark Adaptive)
+   ========================================================================== */
+.masthead-mark {
+  border: none;
+  background: transparent;
+  width: 40px;
+  height: 40px;
+}
+
+.ink-rule {
+  border-top: 1px solid var(--rule);
+}
+
+.brand-title,
+.auth-heading,
+.section-heading,
+.live-headline,
+.modal-title {
+  font-family: var(--sans);
+  letter-spacing: -0.025em;
+}
+
+.kindle-pill {
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 5px 12px;
+}
+
+.auth-card,
+.input-frame,
+.live-stage,
+.modal-sheet {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06);
+}
+
+.ink-input,
+.search-input {
+  border-radius: 12px;
+  background: var(--fill);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+}
+
+.ink-btn {
+  border-radius: 12px;
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  border: none;
+  letter-spacing: -0.01em;
+}
+
+.ink-btn:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+  opacity: 0.88;
+  background: var(--primary-bg);
+}
+
+.secondary-btn {
+  background: var(--fill);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+}
+
+.secondary-btn:hover:not(:disabled) {
+  background: var(--paper-subtle);
+  color: var(--ink);
+}
+
+.cat-pill {
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink-mid);
+}
+
+.cat-pill.active {
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  border-color: transparent;
+}
+
+.cover-frame-34,
+.book-cover-wrap {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+}
+
+.icon-btn {
+  border-radius: 10px;
+  background: var(--fill);
+  border: 1px solid var(--rule);
+  color: var(--ink);
 }
