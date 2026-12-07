@@ -8,29 +8,6 @@ import AppKit
 typealias PlatformImage = NSImage
 #endif
 
-enum AppUIStyle: String, CaseIterable, Identifiable {
-    case standard
-    case editorial
-
-    static let storageKey = "simpleink_ui_style"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .standard: return "Standard iOS"
-        case .editorial: return "E-Ink Press"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .standard: return "Clean native 3-tab iPhone layout"
-        case .editorial: return "Classic monochrome print-press layout"
-        }
-    }
-}
-
 extension Image {
     init?(jpegOrPNGData data: Data) {
         #if canImport(UIKit)

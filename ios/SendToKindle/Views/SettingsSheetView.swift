@@ -10,15 +10,12 @@ import AppKit
 struct SettingsSheetView: View {
     @Bindable var vm: PressViewModel
     var isEmbeddedInTab: Bool = false
-    @AppStorage(AppUIStyle.storageKey) private var uiStyleRaw: String = AppUIStyle.standard.rawValue
     @Environment(\.dismiss) private var dismiss
 
     @State private var kindleEmailInput: String = ""
     @State private var selectedCoverStyle: CoverMode = .sketch
     @State private var copiedSender: Bool = false
     @State private var showAmazonSettings: Bool = false
-    @State private var showSetupGuide: Bool = false
-    @State private var showOnboardingPreview: Bool = false
     @State private var isSaving: Bool = false
     @State private var isSavingStyle: Bool = false
     @State private var savedBanner: Bool = false
@@ -77,20 +74,6 @@ struct SettingsSheetView: View {
                     }
                     .padding(.vertical, 4)
                 }
-            }
-
-            // 1.5 Appearance / Interface Style Toggle
-            Section {
-                Picker("Interface Style", selection: $uiStyleRaw) {
-                    ForEach(AppUIStyle.allCases) { style in
-                        Text(style.label).tag(style.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-            } header: {
-                Text("Interface Style")
-            } footer: {
-                Text((AppUIStyle(rawValue: uiStyleRaw) ?? .standard).subtitle + " — switch anytime.")
             }
 
             // 2. Usage & Limits
@@ -214,69 +197,6 @@ struct SettingsSheetView: View {
                 Text("Add this address to Amazon → Personal Document Settings → Approved Personal Document E-mail List so Kindle accepts your books.")
             }
 
-            // 5.5 Setup Guide
-            Section {
-                Button {
-                    showSetupGuide = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "book.pages")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(EInk.primaryButtonFg)
-                            .frame(width: 30, height: 30)
-                            .background(EInk.primaryButtonBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Kindle & Share Sheet Setup Guide")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text("3-step visual guide: @kindle.com, sender & Share Sheet")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: 4)
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.vertical, 2)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    showOnboardingPreview = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "sparkles")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 30, height: 30)
-                            .background(EInk.controlFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Preview Welcome Onboarding")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text("View the full first-time setup screen")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: 4)
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.vertical, 2)
-                }
-                .buttonStyle(.plain)
-            } header: {
-                Text("Help & Setup")
-            }
-
             // 6. Account Actions
             Section {
                 Button("Sign Out") {
@@ -320,32 +240,6 @@ struct SettingsSheetView: View {
                 .ignoresSafeArea()
         }
         #endif
-        .sheet(isPresented: $showSetupGuide) {
-            SetupGuideCardsView(vm: vm)
-        }
-        .sheet(isPresented: $showOnboardingPreview) {
-            NavigationStack {
-                ScrollView {
-                    KindleOnboardingView(vm: vm)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .background(EInk.groupedBackground)
-                .navigationTitle("Welcome to SimpleInk")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") {
-                            showOnboardingPreview = false
-                        }
-                    }
-                }
-            }
-            .tint(.primary)
-        }
         .alert("Delete SimpleInk Account?", isPresented: $showDeleteConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Delete Permanently", role: .destructive) {
