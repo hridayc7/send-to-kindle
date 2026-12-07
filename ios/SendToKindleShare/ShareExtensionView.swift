@@ -488,20 +488,31 @@ struct ShareExtensionView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if let data = model.liveCoverData, let img = Image(jpegOrPNGData: data) {
-                        img
-                            .resizable()
-                            .scaledToFill()
-                            .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                            .frame(width: 156)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(EInk.cardBorder, lineWidth: 0.75)
+                    // Live 3:4 Cover Stage: animated ink-drawing canvas while generating,
+                    // smoothly cross-fading into the final generated cover art on completion.
+                    ZStack {
+                        if let data = model.liveCoverData, let img = Image(jpegOrPNGData: data) {
+                            img
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 156, height: 208)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(EInk.cardBorder, lineWidth: 0.75)
+                                )
+                                .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
+                                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        } else {
+                            CoverDrawingCanvasView(
+                                stage: model.currentStage,
+                                title: model.draftTitle
                             )
-                            .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                            .frame(width: 156, height: 208)
+                            .transition(.opacity)
+                        }
                     }
+                    .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.liveCoverData != nil)
 
                     if let title = model.draftTitle, !title.isEmpty {
                         VStack(spacing: 3) {
@@ -535,7 +546,6 @@ struct ShareExtensionView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity)
                 .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .animation(.easeOut(duration: 0.25), value: model.liveCoverData != nil)
 
                 // Calm action footer
                 if model.isDelivered {
@@ -598,5 +608,267 @@ struct ShareExtensionView: View {
                 }
             }
         }
+    }
+}
+
+/// Editorial 3:4 book cover canvas with a live fountain-pen ink sketching animation
+/// shown inside the Share Sheet while the cover is being illustrated.
+private struct CoverDrawingCanvasView: View {
+    let stage: PipelineStage
+    let title: String?
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var startDate: Date = .now
+
+    private var paperColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.145, green: 0.142, blue: 0.138)
+            : Color(red: 0.976, green: 0.969, blue: 0.953)
+    }
+
+    private var inkColor: Color {
+        colorScheme == .dark
+            ? Color(white: 0.90)
+            : Color(red: 0.11, green: 0.11, blue: 0.12)
+    }
+
+    private var stageCaption: String {
+        switch stage {
+        case .ingesting: return "Reading source…"
+        case .formatting: return "Typesetting…"
+        case .sketching: return "Drawing cover…"
+        case .delivering: return "Binding book…"
+        }
+    }
+
+    /// Normalized polyline strokes (coordinates in 0...1 of inner illustration box)
+    /// that draw an editorial open-book + rising sun + botanical horizon + hatching sketch.
+    private static let sketchStrokes: [[CGPoint]] = [
+        // 1. Inner editorial frame (clockwise)
+        [
+            CGPoint(x: 0.04, y: 0.04), CGPoint(x: 0.96, y: 0.04),
+            CGPoint(x: 0.96, y: 0.96), CGPoint(x: 0.04, y: 0.96),
+            CGPoint(x: 0.04, y: 0.04),
+        ],
+        // 2. Left curved page / rolling hill
+        [
+            CGPoint(x: 0.14, y: 0.68), CGPoint(x: 0.25, y: 0.61),
+            CGPoint(x: 0.38, y: 0.60), CGPoint(x: 0.50, y: 0.66),
+        ],
+        // 3. Right curved page / rolling hill
+        [
+            CGPoint(x: 0.50, y: 0.66), CGPoint(x: 0.62, y: 0.60),
+            CGPoint(x: 0.75, y: 0.61), CGPoint(x: 0.86, y: 0.68),
+        ],
+        // 4. Book base & spine crease
+        [
+            CGPoint(x: 0.14, y: 0.68), CGPoint(x: 0.14, y: 0.75),
+            CGPoint(x: 0.50, y: 0.74), CGPoint(x: 0.86, y: 0.75),
+            CGPoint(x: 0.86, y: 0.68),
+        ],
+        // 5. Center spine vertical line
+        [
+            CGPoint(x: 0.50, y: 0.66), CGPoint(x: 0.50, y: 0.74),
+        ],
+        // 6. Sun / moon medallion arc above the open book
+        [
+            CGPoint(x: 0.36, y: 0.44), CGPoint(x: 0.38, y: 0.34),
+            CGPoint(x: 0.45, y: 0.28), CGPoint(x: 0.55, y: 0.28),
+            CGPoint(x: 0.62, y: 0.34), CGPoint(x: 0.64, y: 0.44),
+            CGPoint(x: 0.58, y: 0.52), CGPoint(x: 0.42, y: 0.52),
+            CGPoint(x: 0.36, y: 0.44),
+        ],
+        // 7. Fountain-pen quill rising from center of book
+        [
+            CGPoint(x: 0.50, y: 0.64), CGPoint(x: 0.54, y: 0.52),
+            CGPoint(x: 0.63, y: 0.38), CGPoint(x: 0.74, y: 0.23),
+            CGPoint(x: 0.64, y: 0.26), CGPoint(x: 0.54, y: 0.39),
+            CGPoint(x: 0.50, y: 0.64),
+        ],
+        // 8. Left horizon ink rays & hatching
+        [
+            CGPoint(x: 0.18, y: 0.46), CGPoint(x: 0.29, y: 0.46),
+        ],
+        [
+            CGPoint(x: 0.22, y: 0.52), CGPoint(x: 0.32, y: 0.52),
+        ],
+        // 9. Right horizon ink rays & hatching
+        [
+            CGPoint(x: 0.71, y: 0.46), CGPoint(x: 0.82, y: 0.46),
+        ],
+        [
+            CGPoint(x: 0.68, y: 0.52), CGPoint(x: 0.78, y: 0.52),
+        ],
+        // 10. Editorial title rule lines at bottom
+        [
+            CGPoint(x: 0.20, y: 0.83), CGPoint(x: 0.80, y: 0.83),
+        ],
+        [
+            CGPoint(x: 0.30, y: 0.89), CGPoint(x: 0.70, y: 0.89),
+        ],
+    ]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            let elapsed = timeline.date.timeIntervalSince(startDate)
+            // 6.2s cycle: 0..4.6s actively drawing, 4.6..5.5s hold, 5.5..6.2s gentle paper wash reset
+            let cycle = elapsed.truncatingRemainder(dividingBy: 6.2)
+            let drawFraction = min(1.0, max(0.0, cycle / 4.6))
+            let fadeAlpha: Double = cycle > 5.5 ? max(0.0, 1.0 - (cycle - 5.5) / 0.7) : 1.0
+            let isPenActive = cycle < 4.6
+
+            ZStack {
+                // Archival paper base
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(paperColor)
+
+                // Subtle left book spine groove
+                HStack(spacing: 0) {
+                    Rectangle()
+                        .fill(inkColor.opacity(0.06))
+                        .frame(width: 9)
+                    Rectangle()
+                        .fill(inkColor.opacity(0.10))
+                        .frame(width: 0.75)
+                    Spacer()
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                // Live animated ink strokes + gliding fountain-pen nib tip
+                Canvas { context, size in
+                    let padX: CGFloat = 16
+                    let topPad: CGFloat = 24
+                    let bottomPad: CGFloat = 34
+                    let drawRect = CGRect(
+                        x: padX + 4,
+                        y: topPad,
+                        width: size.width - (padX * 2) - 4,
+                        height: size.height - topPad - bottomPad
+                    )
+
+                    let totalStrokes = Self.sketchStrokes.count
+                    let scaledProgress = drawFraction * Double(totalStrokes)
+                    var penTip: CGPoint?
+
+                    for (index, rawPoints) in Self.sketchStrokes.enumerated() {
+                        let localT = min(1.0, max(0.0, scaledProgress - Double(index)))
+                        guard localT > 0 else { break }
+
+                        let mapped = rawPoints.map { pt in
+                            CGPoint(
+                                x: drawRect.minX + pt.x * drawRect.width,
+                                y: drawRect.minY + pt.y * drawRect.height
+                            )
+                        }
+
+                        let (partialPath, tip) = Self.partialPolyline(points: mapped, progress: localT)
+                        let lineWidth: CGFloat = index == 0 ? 1.0 : (index >= 7 ? 1.1 : 1.55)
+                        let opacity: Double = (index == 0 ? 0.35 : 0.85) * fadeAlpha
+
+                        context.stroke(
+                            partialPath,
+                            with: .color(inkColor.opacity(opacity)),
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+                        )
+
+                        if localT < 1.0 {
+                            penTip = tip
+                        }
+                    }
+
+                    // Active fountain-pen ink tip & nib indicator
+                    if isPenActive, let tip = penTip {
+                        let haloRect = CGRect(x: tip.x - 7, y: tip.y - 7, width: 14, height: 14)
+                        context.fill(
+                            Path(ellipseIn: haloRect),
+                            with: .color(inkColor.opacity(0.14 * fadeAlpha))
+                        )
+                        let dotRect = CGRect(x: tip.x - 2.6, y: tip.y - 2.6, width: 5.2, height: 5.2)
+                        context.fill(
+                            Path(ellipseIn: dotRect),
+                            with: .color(inkColor.opacity(0.95 * fadeAlpha))
+                        )
+
+                        // Tilted fountain pen nib silhouette trailing up-right from active ink tip
+                        var nib = Path()
+                        nib.move(to: tip)
+                        nib.addLine(to: CGPoint(x: tip.x + 11, y: tip.y - 16))
+                        nib.addLine(to: CGPoint(x: tip.x + 16, y: tip.y - 11))
+                        nib.closeSubpath()
+                        context.fill(nib, with: .color(inkColor.opacity(0.88 * fadeAlpha)))
+                    }
+                }
+
+                // Top micro editorial masthead + bottom live status caption
+                VStack {
+                    Text("SIMPLEINK EDITION")
+                        .font(.system(size: 7.5, weight: .semibold, design: .serif))
+                        .tracking(1.6)
+                        .foregroundStyle(inkColor.opacity(0.42))
+                        .padding(.top, 9)
+
+                    Spacer()
+
+                    HStack(spacing: 5) {
+                        Image(systemName: "pencil.tip")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(stageCaption)
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundStyle(inkColor.opacity(0.68))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(inkColor.opacity(0.07), in: Capsule())
+                    .padding(.bottom, 9)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(EInk.cardBorder, lineWidth: 0.75)
+            )
+            .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
+        }
+    }
+
+    private static func partialPolyline(points: [CGPoint], progress: Double) -> (Path, CGPoint) {
+        var path = Path()
+        guard let first = points.first else { return (path, .zero) }
+        path.move(to: first)
+        guard points.count > 1 else { return (path, first) }
+
+        var segmentLengths: [CGFloat] = []
+        var totalLength: CGFloat = 0
+        for i in 0..<(points.count - 1) {
+            let dx = points[i + 1].x - points[i].x
+            let dy = points[i + 1].y - points[i].y
+            let len = hypot(dx, dy)
+            segmentLengths.append(len)
+            totalLength += len
+        }
+
+        let targetLength = totalLength * CGFloat(min(1.0, max(0.0, progress)))
+        var remaining = targetLength
+        var tip = first
+
+        for i in 0..<(points.count - 1) {
+            let segLen = segmentLengths[i]
+            let p0 = points[i]
+            let p1 = points[i + 1]
+            if remaining >= segLen {
+                path.addLine(to: p1)
+                tip = p1
+                remaining -= segLen
+            } else if segLen > 0 {
+                let ratio = remaining / segLen
+                let interp = CGPoint(
+                    x: p0.x + (p1.x - p0.x) * ratio,
+                    y: p0.y + (p1.y - p0.y) * ratio
+                )
+                path.addLine(to: interp)
+                tip = interp
+                break
+            }
+        }
+        return (path, tip)
     }
 }

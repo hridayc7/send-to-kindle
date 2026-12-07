@@ -51,6 +51,35 @@ RESERVED_SENDER_HANDLES = frozenset(
     }
 )
 
+# Curated pool of iconic readers, authors, scientists, and bright thinkers for
+# pseudonymous per-user @mail.simpleink.app sender addresses (e.g. hamilton@mail.simpleink.app).
+BRIGHT_THINKER_HANDLES: tuple[str, ...] = (
+    "hamilton", "feynman", "lovelace", "turing", "austen", "borges", "curie", "darwin",
+    "galileo", "kepler", "newton", "einstein", "tesla", "hopper", "shannon", "noether",
+    "ramanujan", "euler", "gauss", "hypatia", "socrates", "seneca", "aurelius", "plato",
+    "aristotle", "confucius", "voltaire", "spinoza", "descartes", "pascal", "leibniz", "kant",
+    "hume", "locke", "montaigne", "franklin", "douglass", "twain", "melville", "emerson",
+    "thoreau", "whitman", "dickinson", "poe", "shelley", "bronte", "woolf", "joyce",
+    "orwell", "huxley", "tolkien", "verne", "wells", "asimov", "clarke", "leguin",
+    "butler", "bradbury", "vonnegut", "hemingway", "steinbeck", "baldwin", "morrison", "angelou",
+    "marquez", "kafka", "camus", "tolstoy", "chekhov", "nabokov", "dumas", "hugo",
+    "cervantes", "dante", "homer", "virgil", "ovid", "sappho", "shakespeare", "milton",
+    "chaucer", "wilde", "doyle", "christie", "sagan", "hawking", "goodall", "carson",
+    "mendel", "pasteur", "fleming", "faraday", "maxwell", "bohr", "heisenberg", "dirac",
+    "planck", "hubble", "rubin", "lamarr", "babbage", "knuth", "dijkstra", "ritchie",
+    "munger", "keynes", "davinci", "gutenberg", "alhazen", "avicenna", "rumi", "basho",
+    "murasaki", "tagore", "miyazaki", "calvino", "eco", "murakami", "pratchett", "adams",
+    "archimedes", "euclid", "fermat", "fibonacci", "erasmus", "carroll", "stevenson", "conrad",
+)
+
+READER_HANDLE_ADJECTIVES: tuple[str, ...] = (
+    "curious", "bookish", "quiet", "clever", "sleepy", "midnight", "paperback", "inked",
+    "nocturnal", "witty", "wandering", "pensive", "caffeinated", "marginal", "vellum", "folio",
+    "letterpress", "serif", "footnote", "chapter", "unbound", "annotated", "dogeared", "fireside",
+    "rainy", "espresso", "library", "archival", "monochrome", "sketchbook", "notebook", "pocket",
+    "vintage", "errant", "lucid", "candid", "bright", "keen", "agile", "nimble",
+)
+
 
 def utc_today_key() -> str:
     """Return current UTC calendar day string YYYY-MM-DD."""
@@ -87,16 +116,41 @@ def generate_personal_sender_email(
     *,
     attempt: int = 0,
 ) -> str:
-    """Derive a deterministic, collision-safe per-user sender address like 'hriday-7a2f@mail.simpleink.app'."""
+    """Derive a collision-safe bright-thinker sender address like 'hamilton@mail.simpleink.app'.
+
+    - Attempts 0..7: bare bright-thinker handle (e.g. 'feynman@mail.simpleink.app').
+    - Attempts 8..23: witty bookish adjective + thinker (e.g. 'curious-feynman@mail.simpleink.app').
+    - Attempt 24+: thinker + short hex suffix for unbounded scale.
+    """
     clean_domain = (domain or "").strip().lower().lstrip("@")
     if not clean_domain:
         return ""
-    seed = (display_name or "").strip() or (email.split("@")[0] if "@" in (email or "") else "") or "reader"
-    slug = re.sub(r"[^a-z0-9]+", "", seed.lower())[:14] or "reader"
-    hash_input = f"simpleink-sender:{uid}" if attempt <= 0 else f"simpleink-sender:{uid}:{attempt}"
-    suffix_len = 4 if attempt < 5 else 6
-    suffix = hashlib.sha256(hash_input.encode("utf-8")).hexdigest()[:suffix_len]
-    return f"{slug}-{suffix}@{clean_domain}"
+
+    # Use deterministic digest keyed only on uid (never leaks personal name/email into the handle)
+    digest = hashlib.sha256(f"simpleink-thinker:{uid}".encode("utf-8")).digest()
+    base_idx = int.from_bytes(digest[:4], "big") % len(BRIGHT_THINKER_HANDLES)
+    adj_base_idx = int.from_bytes(digest[4:8], "big") % len(READER_HANDLE_ADJECTIVES)
+
+    # 37 is coprime with 128, so stepping by 37 explores distinct thinkers without repeating.
+    thinker_idx = (base_idx + max(0, attempt) * 37) % len(BRIGHT_THINKER_HANDLES)
+    thinker = BRIGHT_THINKER_HANDLES[thinker_idx]
+
+    if attempt < 8:
+        handle = thinker
+    elif attempt < 24:
+        adj_idx = (adj_base_idx + (attempt - 8) * 13) % len(READER_HANDLE_ADJECTIVES)
+        adjective = READER_HANDLE_ADJECTIVES[adj_idx]
+        candidate = f"{adjective}-{thinker}"
+        if len(candidate) <= SENDER_HANDLE_MAX_LEN:
+            handle = candidate
+        else:
+            suffix = hashlib.sha256(f"simpleink-thinker:{uid}:{attempt}".encode("utf-8")).hexdigest()[:4]
+            handle = f"{thinker}-{suffix}"
+    else:
+        suffix = hashlib.sha256(f"simpleink-thinker:{uid}:{attempt}".encode("utf-8")).hexdigest()[:4]
+        handle = f"{thinker}-{suffix}"
+
+    return f"{handle}@{clean_domain}"
 
 
 @dataclass

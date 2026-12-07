@@ -475,7 +475,7 @@ def test_waitlist_signup_and_deduplication(base_settings: Settings):
 
 def test_personal_sender_email_and_resend_delivery(base_settings: Settings, tmp_path):
     """Per-user @mail.simpleink.app sender is generated and sent through Resend when configured."""
-    from app.auth import UserProfile
+    from app.auth import BRIGHT_THINKER_HANDLES, UserProfile
     from app.mailer import send_epub_to_kindle
 
     settings = base_settings.model_copy(
@@ -486,8 +486,9 @@ def test_personal_sender_email_and_resend_delivery(base_settings: Settings, tmp_
     )
     user = UserProfile(uid="apple:user_42", provider="apple", display_name="Hriday Chhabria", email="h@example.com")
     personal = user.resolve_sender_email(settings)
-    assert personal.startswith("hridaychhabria-")
     assert personal.endswith("@mail.simpleink.app")
+    assert personal.split("@")[0] in BRIGHT_THINKER_HANDLES
+    assert "hriday" not in personal
 
     epub_file = tmp_path / "sample.epub"
     epub_file.write_bytes(b"PK\x03\x04fake-epub")

@@ -6,6 +6,7 @@ struct PassphraseGateView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var passphrase: String = ""
     @State private var showPassphraseOption: Bool = false
+    @State private var legalSheetURL: IdentifiableURL?
 
     var body: some View {
         VStack(spacing: 24) {
@@ -104,8 +105,46 @@ struct PassphraseGateView: View {
             .background(EInk.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .frame(maxWidth: 420)
 
-            Spacer(minLength: 40)
+            Spacer(minLength: 24)
+
+            // Discreet legal footer required for App Store clarity
+            HStack(spacing: 14) {
+                legalFooterButton(title: "Privacy Policy", path: "/privacy")
+                Text("·")
+                    .font(.caption)
+                    .foregroundStyle(.quaternary)
+                legalFooterButton(title: "Terms of Use", path: "/terms")
+            }
+            .padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity)
+        #if canImport(SafariServices) && canImport(UIKit)
+        .sheet(item: $legalSheetURL) { target in
+            InAppSafariView(url: target.url)
+                .ignoresSafeArea()
+        }
+        #endif
     }
+
+    @ViewBuilder
+    private func legalFooterButton(title: String, path: String) -> some View {
+        let base = vm.serverBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let url = URL(string: "\(base)\(path)") ?? URL(string: "https://simpleink.app\(path)")!
+        #if canImport(SafariServices) && canImport(UIKit)
+        Button(title) {
+            legalSheetURL = IdentifiableURL(url: url)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        #else
+        Link(title, destination: url)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        #endif
+    }
+}
+
+struct IdentifiableURL: Identifiable {
+    let id = UUID()
+    let url: URL
 }

@@ -558,7 +558,7 @@ def _render_shell(*, title: str, eyebrow: str, heading: str, body_html: str, con
 def render_privacy_html(contact_email: str) -> str:
     safe_email = html.escape(contact_email)
     body = f"""
-    <p><strong>Effective Date:</strong> December 5, 2026</p>
+    <p><strong>Effective Date:</strong> December 6, 2026</p>
     <p>
       SimpleInk (“we”, “our”, or “the App”) converts web articles, X/Twitter posts, notes, and screenshots
       into formatted EPUB books with custom monochrome covers for your Kindle or e-reader. We collect
@@ -568,26 +568,35 @@ def render_privacy_html(contact_email: str) -> str:
     <h2>1. Information We Collect</h2>
     <ul>
       <li><strong>Account Information:</strong> When you sign in with Apple or Google, we receive your unique account identifier, display name, and email address (including Apple Hide My Email relay addresses).</li>
-      <li><strong>Kindle &amp; App Preferences:</strong> Your optional <code>@kindle.com</code> delivery address, your personalized SimpleInk sender address, and preferred cover style.</li>
+      <li><strong>Kindle &amp; App Preferences:</strong> Your optional <code>@kindle.com</code> delivery address, your pseudonymous SimpleInk sender address (e.g. <code>hamilton@mail.simpleink.app</code> — generated from literary and scientific thinkers rather than your real name), and preferred cover style.</li>
       <li><strong>Content You Submit:</strong> URLs, pasted text, or screenshots you explicitly send to SimpleInk to convert into EPUB books, along with the resulting EPUB files and cover thumbnails stored on your private shelf.</li>
       <li><strong>Push Notification Tokens:</strong> If you grant notification permission on iOS, we store your Apple Push Notification service (APNs) device token solely to notify you when a book finishes generating.</li>
+      <li><strong>On-Device Cache:</strong> The iOS app caches your library metadata and cover thumbnails locally in its sandboxed app cache so your shelf opens instantaneously. Signing out or uninstalling the app removes this local cache.</li>
       <li><strong>Usage Counters &amp; Waitlist:</strong> Daily and monthly conversion counts used to enforce fair-use quotas, and email addresses submitted voluntarily to our beta waitlist.</li>
     </ul>
 
     <h2>2. How We Use &amp; Process Your Information</h2>
     <ul>
       <li><strong>Article Extraction &amp; Formatting:</strong> Submitted URLs, text, and screenshots are processed via our cloud backend (Google Cloud Run) and the Google Gemini API to clean, typeset, and illustrate your EPUB book.</li>
-      <li><strong>Delivery &amp; Storage:</strong> Your private library, preferences, and generated EPUBs are stored in Google Cloud Firestore isolated strictly to your user ID. If you configure a <code>@kindle.com</code> address, SimpleInk emails the generated <code>.epub</code> attachment from your dedicated SimpleInk sender address.</li>
+      <li><strong>Delivery &amp; Storage:</strong> Your private library, preferences, and generated EPUBs are stored in Google Cloud Firestore isolated strictly to your user ID. If you configure a <code>@kindle.com</code> address, SimpleInk emails the generated <code>.epub</code> attachment from your dedicated <code>@mail.simpleink.app</code> sender address via our transactional email provider (Resend) and processes delivery/bounce webhooks strictly to surface delivery issues to you.</li>
       <li><strong>Notifications:</strong> APNs tokens are used strictly to notify you when a book is delivered or ready to share.</li>
     </ul>
 
-    <h2>3. No Ads, No Selling, No Cross-App Tracking</h2>
+    <h2>3. Service Providers &amp; Sub-Processors</h2>
+    <ul>
+      <li><strong>Google Cloud (Cloud Run &amp; Cloud Firestore):</strong> Application hosting and private per-user library storage.</li>
+      <li><strong>Google Gemini API:</strong> Editorial text cleanup, metadata extraction, and monochrome cover illustration.</li>
+      <li><strong>Resend:</strong> Outbound delivery of generated <code>.epub</code> attachments to your configured <code>@kindle.com</code> address.</li>
+      <li><strong>Apple &amp; Google Authentication / APNs:</strong> Sign in with Apple, Google Sign-In, and iOS push notifications.</li>
+    </ul>
+
+    <h2>4. No Ads, No Selling, No Cross-App Tracking</h2>
     <p>
       We do <strong>not</strong> sell your personal data, display third-party advertisements, or track you
       across other companies’ apps or websites.
     </p>
 
-    <h2>4. Data Retention &amp; Account Deletion</h2>
+    <h2>5. Data Retention &amp; Account Deletion</h2>
     <p>
       You can delete any individual book from your library at any time, or permanently delete your entire
       SimpleInk account, profile, push tokens, and private EPUB archive directly inside the app via
@@ -595,7 +604,7 @@ def render_privacy_html(contact_email: str) -> str:
       library remain under your control on Amazon.
     </p>
 
-    <h2>5. Contact Us</h2>
+    <h2>6. Contact Us</h2>
     <p>
       Questions or privacy requests? Email us at <a href="mailto:{safe_email}">{safe_email}</a>.
     </p>
@@ -633,8 +642,8 @@ def render_support_html(contact_email: str) -> str:
     <h2>Frequently Asked Questions</h2>
     <ul>
       <li><strong>My book didn’t appear on my Kindle:</strong> Make sure the sender address shown in your SimpleInk Profile is listed in your Amazon Approved Personal Document E-mail List and that your Kindle is connected to Wi-Fi. You can also tap any book in your library and use <strong>Share .epub</strong> directly.</li>
-      <li><strong>Can I close Safari right after sharing?</strong> Yes! Once the Share Sheet says <em>Generating now</em>, you can tap <strong>Close &amp; Notify Me</strong> — SimpleInk finishes in the cloud and sends you a push notification when your book is ready.</li>
-      <li><strong>How do I change my cover design?</strong> Open the <strong>Profile</strong> tab to pick your default between <em>Editorial Fine-Liner</em>, <em>Woodcut Press</em>, and <em>Swiss Editorial</em>, or override per book on the Send tab.</li>
+      <li><strong>Can I close Safari right after sharing?</strong> Yes! Once the Share Sheet queues your article, you can tap <strong>Close — Continues in Background</strong> — SimpleInk finishes in the cloud and sends you a push notification when your book is ready.</li>
+      <li><strong>How do I change my cover design?</strong> Open the <strong>Profile</strong> tab to pick your default between <em>Editorial Fine-Liner</em>, <em>Woodcut Press</em>, and <em>Swiss Editorial</em>, or override per book from the <strong>+</strong> Send sheet.</li>
       <li><strong>How do I delete my account?</strong> Open <strong>Profile → Delete Account &amp; Archive</strong> inside the app to permanently erase your account and all stored books.</li>
     </ul>
     """

@@ -15,7 +15,7 @@ struct SettingsSheetView: View {
     @State private var kindleEmailInput: String = ""
     @State private var selectedCoverStyle: CoverMode = .sketch
     @State private var copiedSender: Bool = false
-    @State private var showAmazonSettings: Bool = false
+    @State private var activeWebSheetURL: IdentifiableURL?
     @State private var isSaving: Bool = false
     @State private var isSavingStyle: Bool = false
     @State private var savedBanner: Bool = false
@@ -182,7 +182,7 @@ struct SettingsSheetView: View {
 
                 #if canImport(SafariServices) && canImport(UIKit)
                 Button {
-                    showAmazonSettings = true
+                    activeWebSheetURL = IdentifiableURL(url: KindleOnboardingView.amazonPersonalDocsURL)
                 } label: {
                     Label("Open Amazon Kindle Settings", systemImage: "arrow.up.right.square")
                 }
@@ -197,7 +197,16 @@ struct SettingsSheetView: View {
                 Text("Add this address to Amazon → Personal Document Settings → Approved Personal Document E-mail List so Kindle accepts your books.")
             }
 
-            // 6. Account Actions
+            // 6. Legal & Support
+            Section {
+                webLinkRow(title: "Privacy Policy", icon: "hand.raised", path: "/privacy")
+                webLinkRow(title: "Terms of Use", icon: "doc.text", path: "/terms")
+                webLinkRow(title: "Support & FAQ", icon: "questionmark.circle", path: "/support")
+            } header: {
+                Text("Legal & Support")
+            }
+
+            // 7. Account Actions
             Section {
                 Button("Sign Out") {
                     if !isEmbeddedInTab { dismiss() }
@@ -235,8 +244,8 @@ struct SettingsSheetView: View {
             }
         }
         #if canImport(SafariServices) && canImport(UIKit)
-        .sheet(isPresented: $showAmazonSettings) {
-            InAppSafariView(url: KindleOnboardingView.amazonPersonalDocsURL)
+        .sheet(item: $activeWebSheetURL) { target in
+            InAppSafariView(url: target.url)
                 .ignoresSafeArea()
         }
         #endif
@@ -248,6 +257,34 @@ struct SettingsSheetView: View {
         } message: {
             Text("This will permanently erase your profile and all books stored in your SimpleInk archive.")
         }
+    }
+
+    private func legalURL(for path: String) -> URL {
+        let base = vm.serverBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return URL(string: "\(base)\(path)") ?? URL(string: "https://simpleink.app\(path)")!
+    }
+
+    @ViewBuilder
+    private func webLinkRow(title: String, icon: String, path: String) -> some View {
+        let destination = legalURL(for: path)
+        #if canImport(SafariServices) && canImport(UIKit)
+        Button {
+            activeWebSheetURL = IdentifiableURL(url: destination)
+        } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        #else
+        Link(destination: destination) {
+            Label(title, systemImage: icon)
+        }
+        #endif
     }
 
     private func quotaRow(title: String, used: Int, limit: Int) -> some View {

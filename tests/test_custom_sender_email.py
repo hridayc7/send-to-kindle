@@ -14,7 +14,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.archive import get_archive_store
-from app.auth import UserProfile, generate_personal_sender_email, validate_sender_handle
+from app.auth import (
+    BRIGHT_THINKER_HANDLES,
+    UserProfile,
+    generate_personal_sender_email,
+    validate_sender_handle,
+)
 from app.config import Settings, get_settings
 from app.llm import KindleDocument
 from app.mailer import (
@@ -80,7 +85,7 @@ def test_every_auth_provider_gets_unique_persisted_personal_sender_email(base_se
         assert rev_user["personal_sender_email"].endswith("@mail.simpleink.app")
         assert rev_user["sender_email"] == rev_user["personal_sender_email"]
 
-        # 3. Two Apple users with the exact same display name still get distinct addresses
+        # 3. Two Apple users with the exact same display name still get distinct bright-thinker addresses
         with patch(
             "app.main.verify_apple_identity_token",
             new=AsyncMock(return_value={"uid": "apple_u1", "email": "hriday@icloud.com"}),
@@ -88,8 +93,9 @@ def test_every_auth_provider_gets_unique_persisted_personal_sender_email(base_se
             r_a1 = client.post("/api/auth/apple", json={"identity_token": "t1", "full_name": "Hriday"})
         assert r_a1.status_code == 200
         a1_user = r_a1.json()["user"]
-        assert a1_user["personal_sender_email"].startswith("hriday-")
         assert a1_user["personal_sender_email"].endswith("@mail.simpleink.app")
+        assert "hriday" not in a1_user["personal_sender_email"]
+        assert a1_user["personal_sender_email"].split("@")[0] in BRIGHT_THINKER_HANDLES
 
         with patch(
             "app.main.verify_apple_identity_token",
@@ -98,8 +104,9 @@ def test_every_auth_provider_gets_unique_persisted_personal_sender_email(base_se
             r_a2 = client.post("/api/auth/apple", json={"identity_token": "t2", "full_name": "Hriday"})
         assert r_a2.status_code == 200
         a2_user = r_a2.json()["user"]
-        assert a2_user["personal_sender_email"].startswith("hriday-")
         assert a2_user["personal_sender_email"].endswith("@mail.simpleink.app")
+        assert "hriday" not in a2_user["personal_sender_email"]
+        assert a2_user["personal_sender_email"].split("@")[0] in BRIGHT_THINKER_HANDLES
 
         # 4. Google user
         with patch(
@@ -115,8 +122,8 @@ def test_every_auth_provider_gets_unique_persisted_personal_sender_email(base_se
             r_g = client.post("/api/auth/google", json={"id_token": "g1"})
         assert r_g.status_code == 200
         g_user = r_g.json()["user"]
-        assert g_user["personal_sender_email"].startswith("adalovelace-")
         assert g_user["personal_sender_email"].endswith("@mail.simpleink.app")
+        assert g_user["personal_sender_email"].split("@")[0] in BRIGHT_THINKER_HANDLES
         assert g_user["sender_domain_configured"] is True
 
         # All 5 addresses must be strictly distinct
@@ -170,10 +177,33 @@ async def test_collision_safe_personal_sender_generation_avoids_taken_address(ba
         assert r_b.status_code == 200
         assigned_b = r_b.json()["user"]["personal_sender_email"]
         assert assigned_b != b_attempt0
-        assert assigned_b.startswith("alex-")
         assert assigned_b.endswith("@mail.simpleink.app")
+        assert assigned_b.split("@")[0] in BRIGHT_THINKER_HANDLES
     finally:
         app.dependency_overrides.clear()
+
+
+def test_bright_thinker_pool_and_overflow_tiers():
+    """All thinker handles are valid, collision fallback picks bare thinkers first, then adjective-thinker, then hex."""
+    assert len(BRIGHT_THINKER_HANDLES) >= 100
+    assert len(set(BRIGHT_THINKER_HANDLES)) == len(BRIGHT_THINKER_HANDLES)
+    for h in BRIGHT_THINKER_HANDLES:
+        assert validate_sender_handle(h) == h
+
+    bare = {
+        generate_personal_sender_email("uid_test", domain="mail.simpleink.app", attempt=i).split("@")[0]
+        for i in range(8)
+    }
+    assert len(bare) == 8
+    assert all(h in BRIGHT_THINKER_HANDLES for h in bare)
+
+    adj_handle = generate_personal_sender_email("uid_test", domain="mail.simpleink.app", attempt=8).split("@")[0]
+    assert "-" in adj_handle
+    assert validate_sender_handle(adj_handle) == adj_handle
+
+    hex_handle = generate_personal_sender_email("uid_test", domain="mail.simpleink.app", attempt=24).split("@")[0]
+    assert "-" in hex_handle
+    assert validate_sender_handle(hex_handle) == hex_handle
 
 
 def test_public_profile_when_sender_domain_not_configured(base_settings: Settings):
